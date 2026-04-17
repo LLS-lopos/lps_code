@@ -1,0 +1,51 @@
+classe Compteur:
+    valeur: (entier)
+
+    fonc incrementer() -> (entier):
+        soi.valeur = soi.valeur + 1
+        retour soi.valeur
+
+    fonc decrementer() -> (entier):
+        soi.valeur = soi.valeur - 1
+        retour soi.valeur
+
+fonc fibonacci(n: (entier)) -> (entier):
+    si (n <= 0):
+        retour 0
+    si (n == 1):
+        retour 1
+    retour fibonacci(n - 1) + fibonacci(n - 2)
+
+fonc est_premier(n: (entier)) -> (booleen):
+    si (n < 2):
+        retour faux
+    pour (var i = 2; i * i <= n; i = i + 1):
+        si (n % i == 0):
+            retour faux
+    retour vrai
+
+fonc principal():
+    # Test Compteur
+    var c = Compteur { valeur: 0 }
+    c.incrementer()
+    c.incrementer()
+    c.incrementer()
+    affiche(c.valeur)
+    c.decrementer()
+    affiche(c.valeur)
+
+    # Test Fibonacci
+    affiche(fibonacci(10))
+
+    # Test Nombres premiers
+    pour (var i = 1; i <= 20; i = i + 1):
+        si (est_premier(i)):
+            affiche(i)
+
+    # Test Saisie (non interactif - demo)
+    var choix = saisie("Que Faire ?")
+    affiche(choix)
+
+    # Test Saisie type entier
+    var nombre = saisie("Entrez un nombre")
+    affiche(nombre)

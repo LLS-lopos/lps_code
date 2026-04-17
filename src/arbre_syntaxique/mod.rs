@@ -1,0 +1,153 @@
+use std::fmt;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Type {
+    Entier,
+    Decimal,
+    Texte,
+    Booleen,
+    Vide,
+    Classe(String),
+    Tableau(Box<Type>),
+}
+
+impl fmt::Display for Type {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Type::Entier => write!(f, "entier"),
+            Type::Decimal => write!(f, "decimal"),
+            Type::Texte => write!(f, "texte"),
+            Type::Booleen => write!(f, "booleen"),
+            Type::Vide => write!(f, "vide"),
+            Type::Classe(nom) => write!(f, "{}", nom),
+            Type::Tableau(interne) => write!(f, "{}[]", interne),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum Expression {
+    LitEntier(i64),
+    LitDecimal(f64),
+    LitTexte(String),
+    LitBooleen(bool),
+    Nulle,
+    Ident(String),
+    Soi,
+    Binaire {
+        gauche: Box<Expression>,
+        op: OperateurBinaire,
+        droite: Box<Expression>,
+    },
+    Unaie {
+        op: OperateurUnaie,
+        operande: Box<Expression>,
+    },
+    Appel {
+        appele: Box<Expression>,
+        arguments: Vec<Expression>,
+    },
+    AccesChamp {
+        objet: Box<Expression>,
+        champ: String,
+    },
+    Nouveau {
+        classe: String,
+        champs: Vec<(String, Expression)>,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub enum OperateurBinaire {
+    Addition,
+    Soustraction,
+    Multiplication,
+    Division,
+    Modulo,
+    Egal,
+    Different,
+    PlusPetit,
+    PlusGrand,
+    PlusPetitEgal,
+    PlusGrandEgal,
+    Et,
+    Ou,
+}
+
+#[derive(Debug, Clone)]
+pub enum OperateurUnaie {
+    Negation,
+    Non,
+}
+
+#[derive(Debug, Clone)]
+pub enum Instruction {
+    Var {
+        nom: String,
+        type_: Option<Type>,
+        valeur: Expression,
+    },
+    Affectation {
+        cible: Expression,
+        valeur: Expression,
+    },
+    Retour(Expression),
+    Expression(Expression),
+    Si {
+        condition: Expression,
+        branche_alors: Vec<Instruction>,
+        branches_sinon: Vec<(Expression, Vec<Instruction>)>,
+        branche_alors_defaut: Option<Vec<Instruction>>,
+    },
+    TantQue {
+        condition: Expression,
+        corps: Vec<Instruction>,
+    },
+    Pour {
+        init: Box<Instruction>,
+        condition: Expression,
+        mise_a_jour: Box<Instruction>,
+        corps: Vec<Instruction>,
+    },
+    Affiche(Expression),
+    Saisie {
+        nom: String,
+        type_: Option<Type>,
+        prompt: String,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct Champ {
+    pub nom: String,
+    pub type_: Type,
+}
+
+#[derive(Debug, Clone)]
+pub struct Methode {
+    pub nom: String,
+    pub parametres: Vec<(String, Type)>,
+    pub type_retour: Type,
+    pub corps: Vec<Instruction>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Classe {
+    pub nom: String,
+    pub champs: Vec<Champ>,
+    pub methodes: Vec<Methode>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Fonction {
+    pub nom: String,
+    pub parametres: Vec<(String, Type)>,
+    pub type_retour: Type,
+    pub corps: Vec<Instruction>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Programme {
+    pub classes: Vec<Classe>,
+    pub fonctions: Vec<Fonction>,
+}

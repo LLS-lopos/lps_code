@@ -1,0 +1,744 @@
+use crate::analyseur_lexical::{Jeton, TypeJeton};
+use crate::arbre_syntaxique::*;
+
+pub struct AnalyseurSyntaxique {
+    jetons: Vec<Jeton>,
+    position: usize,
+}
+
+impl AnalyseurSyntaxique {
+    pub fn nouveau(jetons: Vec<Jeton>) -> Self {
+        Self {
+            jetons,
+            position: 0,
+        }
+    }
+
+    pub fn analyser(&mut self) -> Result<Programme, String> {
+        let mut classes = Vec::new();
+        let mut fonctions = Vec::new();
+
+        while !self.est_fin() {
+            match self.jeton_courant().type_ {
+                TypeJeton::Classe => classes.push(self.parser_classe()?),
+                TypeJeton::Fonc => fonctions.push(self.parser_fonction()?),
+                _ => return Err(self.erreur_attendu("classe ou fonc")),
+            }
+        }
+
+        Ok(Programme { classes, fonctions })
+    }
+
+    fn parser_classe(&mut self) -> Result<Classe, String> {
+        self.consommer(TypeJeton::Classe)?;
+        let nom = self.consommer_ident()?;
+        self.consommer(TypeJeton::DeuxPoints)?;
+        self.consommer(TypeJeton::DebutBloc)?;
+
+        let mut champs = Vec::new();
+        let mut methodes = Vec::new();
+
+        while self.jeton_courant().type_ != TypeJeton::FinBloc && !self.est_fin() {
+            if self.jeton_courant().type_ == TypeJeton::Fonc {
+                methodes.push(self.parser_methode()?);
+            } else {
+                champs.push(self.parser_champ()?);
+            }
+        }
+
+        self.consommer(TypeJeton::FinBloc)?;
+
+        Ok(Classe {
+            nom,
+            champs,
+            methodes,
+        })
+    }
+
+    fn parser_champ(&mut self) -> Result<Champ, String> {
+        let nom = self.consommer_ident()?;
+        self.consommer(TypeJeton::DeuxPoints)?;
+        let type_ = self.parser_type_parenthese()?;
+        Ok(Champ { nom, type_ })
+    }
+
+    fn parser_methode(&mut self) -> Result<Methode, String> {
+        self.consommer(TypeJeton::Fonc)?;
+        let nom = self.consommer_ident()?;
+        self.consommer(TypeJeton::ParentheseOuvrante)?;
+
+        let mut parametres = Vec::new();
+        if self.jeton_courant().type_ != TypeJeton::ParentheseFermante {
+            loop {
+                let nom_param = self.consommer_ident()?;
+                self.consommer(TypeJeton::DeuxPoints)?;
+                let type_ = self.parser_type_parenthese()?;
+                parametres.push((nom_param, type_));
+                if self.jeton_courant().type_ != TypeJeton::Virgule {
+                    break;
+                }
+                self.avancer();
+            }
+        }
+        self.consommer(TypeJeton::ParentheseFermante)?;
+
+        let type_retour = if self.jeton_courant().type_ == TypeJeton::Fleche {
+            self.avancer();
+            self.parser_type_parenthese()?
+        } else {
+            Type::Vide
+        };
+
+        self.consommer(TypeJeton::DeuxPoints)?;
+        self.consommer(TypeJeton::DebutBloc)?;
+        let corps = self.parser_corps_bloc()?;
+        self.consommer(TypeJeton::FinBloc)?;
+
+        Ok(Methode {
+            nom,
+            parametres,
+            type_retour,
+            corps,
+        })
+    }
+
+    fn parser_fonction(&mut self) -> Result<Fonction, String> {
+        self.consommer(TypeJeton::Fonc)?;
+        let nom = self.consommer_ident()?;
+        self.consommer(TypeJeton::ParentheseOuvrante)?;
+
+        let mut parametres = Vec::new();
+        if self.jeton_courant().type_ != TypeJeton::ParentheseFermante {
+            loop {
+                let nom_param = self.consommer_ident()?;
+                self.consommer(TypeJeton::DeuxPoints)?;
+                let type_ = self.parser_type_parenthese()?;
+                parametres.push((nom_param, type_));
+                if self.jeton_courant().type_ != TypeJeton::Virgule {
+                    break;
+                }
+                self.avancer();
+            }
+        }
+        self.consommer(TypeJeton::ParentheseFermante)?;
+
+        let type_retour = if self.jeton_courant().type_ == TypeJeton::Fleche {
+            self.avancer();
+            self.parser_type_parenthese()?
+        } else {
+            Type::Vide
+        };
+
+        self.consommer(TypeJeton::DeuxPoints)?;
+        self.consommer(TypeJeton::DebutBloc)?;
+        let corps = self.parser_corps_bloc()?;
+        self.consommer(TypeJeton::FinBloc)?;
+
+        Ok(Fonction {
+            nom,
+            parametres,
+            type_retour,
+            corps,
+        })
+    }
+
+    fn parser_type_parenthese(&mut self) -> Result<Type, String> {
+        self.consommer(TypeJeton::ParentheseOuvrante)?;
+        let type_ = self.parser_type()?;
+        self.consommer(TypeJeton::ParentheseFermante)?;
+        Ok(type_)
+    }
+
+    fn parser_type(&mut self) -> Result<Type, String> {
+        match &self.jeton_courant().type_ {
+            TypeJeton::Entier => {
+                self.avancer();
+                Ok(Type::Entier)
+            }
+            TypeJeton::Decimal => {
+                self.avancer();
+                Ok(Type::Decimal)
+            }
+            TypeJeton::Texte => {
+                self.avancer();
+                Ok(Type::Texte)
+            }
+            TypeJeton::Booleen => {
+                self.avancer();
+                Ok(Type::Booleen)
+            }
+            TypeJeton::Vide => {
+                self.avancer();
+                Ok(Type::Vide)
+            }
+            TypeJeton::Ident(nom) => {
+                let nom = nom.clone();
+                self.avancer();
+                Ok(Type::Classe(nom))
+            }
+            _ => Err(self.erreur_attendu("type")),
+        }
+    }
+
+    fn parser_corps_bloc(&mut self) -> Result<Vec<Instruction>, String> {
+        let mut instructions = Vec::new();
+
+        while self.jeton_courant().type_ != TypeJeton::FinBloc && !self.est_fin() {
+            instructions.push(self.parser_instruction()?);
+        }
+
+        Ok(instructions)
+    }
+
+    fn parser_instruction(&mut self) -> Result<Instruction, String> {
+        match &self.jeton_courant().type_ {
+            TypeJeton::Var => self.parser_declaration_var(),
+            TypeJeton::Retour => self.parser_retour(),
+            TypeJeton::Si => self.parser_si(),
+            TypeJeton::TantQue => self.parser_tant_que(),
+            TypeJeton::Pour => self.parser_pour(),
+            TypeJeton::Affiche => self.parser_affiche(),
+            _ => self.parser_affectation_ou_expression(),
+        }
+    }
+
+    fn parser_retour(&mut self) -> Result<Instruction, String> {
+        self.consommer(TypeJeton::Retour)?;
+        let valeur = self.parser_expression()?;
+        Ok(Instruction::Retour(valeur))
+    }
+
+    fn parser_si(&mut self) -> Result<Instruction, String> {
+        self.consommer(TypeJeton::Si)?;
+        let condition = self.parser_expression_parenthese()?;
+        self.consommer(TypeJeton::DeuxPoints)?;
+        self.consommer(TypeJeton::DebutBloc)?;
+        let branche_alors = self.parser_corps_bloc()?;
+        self.consommer(TypeJeton::FinBloc)?;
+
+        let mut branches_sinon = Vec::new();
+        let mut branche_alors_defaut = None;
+
+        while self.jeton_courant().type_ == TypeJeton::Sinon
+            || self.jeton_courant().type_ == TypeJeton::Alors
+        {
+            if self.jeton_courant().type_ == TypeJeton::Alors {
+                self.avancer();
+                self.consommer(TypeJeton::DeuxPoints)?;
+                self.consommer(TypeJeton::DebutBloc)?;
+                let corps = self.parser_corps_bloc()?;
+                self.consommer(TypeJeton::FinBloc)?;
+                branche_alors_defaut = Some(corps);
+                break;
+            }
+
+            self.avancer();
+
+            if self.jeton_courant().type_ == TypeJeton::ParentheseOuvrante {
+                let cond = self.parser_expression_parenthese()?;
+                self.consommer(TypeJeton::DeuxPoints)?;
+                self.consommer(TypeJeton::DebutBloc)?;
+                let corps = self.parser_corps_bloc()?;
+                self.consommer(TypeJeton::FinBloc)?;
+                branches_sinon.push((cond, corps));
+            } else {
+                self.consommer(TypeJeton::DeuxPoints)?;
+                self.consommer(TypeJeton::DebutBloc)?;
+                let corps = self.parser_corps_bloc()?;
+                self.consommer(TypeJeton::FinBloc)?;
+                branche_alors_defaut = Some(corps);
+                break;
+            }
+        }
+
+        Ok(Instruction::Si {
+            condition,
+            branche_alors,
+            branches_sinon,
+            branche_alors_defaut,
+        })
+    }
+
+    fn parser_tant_que(&mut self) -> Result<Instruction, String> {
+        self.consommer(TypeJeton::TantQue)?;
+        let condition = self.parser_expression_parenthese()?;
+        self.consommer(TypeJeton::DeuxPoints)?;
+        self.consommer(TypeJeton::DebutBloc)?;
+        let corps = self.parser_corps_bloc()?;
+        self.consommer(TypeJeton::FinBloc)?;
+
+        Ok(Instruction::TantQue { condition, corps })
+    }
+
+    fn parser_pour(&mut self) -> Result<Instruction, String> {
+        self.consommer(TypeJeton::Pour)?;
+        self.consommer(TypeJeton::ParentheseOuvrante)?;
+
+        let init = Box::new(self.parser_instruction()?);
+        self.consommer(TypeJeton::PointVirgule)?;
+        let condition = self.parser_expression()?;
+        self.consommer(TypeJeton::PointVirgule)?;
+        let mise_a_jour = Box::new(self.parser_affectation_ou_expression()?);
+
+        self.consommer(TypeJeton::ParentheseFermante)?;
+        self.consommer(TypeJeton::DeuxPoints)?;
+        self.consommer(TypeJeton::DebutBloc)?;
+        let corps = self.parser_corps_bloc()?;
+        self.consommer(TypeJeton::FinBloc)?;
+
+        Ok(Instruction::Pour {
+            init,
+            condition,
+            mise_a_jour,
+            corps,
+        })
+    }
+
+    fn parser_affiche(&mut self) -> Result<Instruction, String> {
+        self.consommer(TypeJeton::Affiche)?;
+        self.consommer(TypeJeton::ParentheseOuvrante)?;
+        let expr = self.parser_expression()?;
+        self.consommer(TypeJeton::ParentheseFermante)?;
+
+        Ok(Instruction::Affiche(expr))
+    }
+
+    fn parser_declaration_var(&mut self) -> Result<Instruction, String> {
+        self.consommer(TypeJeton::Var)?;
+        let nom_var = self.consommer_ident()?;
+
+        let type_ = if self.jeton_courant().type_ == TypeJeton::DeuxPoints {
+            self.avancer();
+            Some(self.parser_type_parenthese()?)
+        } else {
+            None
+        };
+
+        self.consommer(TypeJeton::Egal)?;
+
+        if self.jeton_courant().type_ == TypeJeton::Saisie {
+            self.consommer(TypeJeton::Saisie)?;
+            self.consommer(TypeJeton::ParentheseOuvrante)?;
+
+            let prompt = match &self.jeton_courant().type_ {
+                TypeJeton::LitTexte(s) => {
+                    let p = s.clone();
+                    self.avancer();
+                    p
+                }
+                _ => return Err(self.erreur_attendu("texte pour le prompt")),
+            };
+
+            self.consommer(TypeJeton::ParentheseFermante)?;
+
+            Ok(Instruction::Saisie {
+                nom: nom_var,
+                type_,
+                prompt,
+            })
+        } else {
+            let valeur = self.parser_expression()?;
+            Ok(Instruction::Var {
+                nom: nom_var,
+                type_,
+                valeur,
+            })
+        }
+    }
+
+    fn parser_affectation_ou_expression(&mut self) -> Result<Instruction, String> {
+        let expr = self.parser_expression()?;
+
+        if self.jeton_courant().type_ == TypeJeton::Egal {
+            self.avancer();
+            let valeur = self.parser_expression()?;
+            return Ok(Instruction::Affectation {
+                cible: expr,
+                valeur,
+            });
+        }
+
+        Ok(Instruction::Expression(expr))
+    }
+
+    fn parser_expression_parenthese(&mut self) -> Result<Expression, String> {
+        self.consommer(TypeJeton::ParentheseOuvrante)?;
+        let expr = self.parser_expression()?;
+        self.consommer(TypeJeton::ParentheseFermante)?;
+        Ok(expr)
+    }
+
+    fn parser_expression(&mut self) -> Result<Expression, String> {
+        self.parser_ou()
+    }
+
+    fn parser_ou(&mut self) -> Result<Expression, String> {
+        let mut gauche = self.parser_et()?;
+
+        while self.jeton_courant().type_ == TypeJeton::Ou {
+            self.avancer();
+            let droite = self.parser_et()?;
+            gauche = Expression::Binaire {
+                gauche: Box::new(gauche),
+                op: OperateurBinaire::Ou,
+                droite: Box::new(droite),
+            };
+        }
+
+        Ok(gauche)
+    }
+
+    fn parser_et(&mut self) -> Result<Expression, String> {
+        let mut gauche = self.parser_egalite()?;
+
+        while self.jeton_courant().type_ == TypeJeton::Et {
+            self.avancer();
+            let droite = self.parser_egalite()?;
+            gauche = Expression::Binaire {
+                gauche: Box::new(gauche),
+                op: OperateurBinaire::Et,
+                droite: Box::new(droite),
+            };
+        }
+
+        Ok(gauche)
+    }
+
+    fn parser_egalite(&mut self) -> Result<Expression, String> {
+        let mut gauche = self.parser_comparaison()?;
+
+        loop {
+            let op = match self.jeton_courant().type_ {
+                TypeJeton::DoubleEgal => OperateurBinaire::Egal,
+                TypeJeton::Different => OperateurBinaire::Different,
+                _ => break,
+            };
+            self.avancer();
+            let droite = self.parser_comparaison()?;
+            gauche = Expression::Binaire {
+                gauche: Box::new(gauche),
+                op,
+                droite: Box::new(droite),
+            };
+        }
+
+        Ok(gauche)
+    }
+
+    fn parser_comparaison(&mut self) -> Result<Expression, String> {
+        let mut gauche = self.parser_addition()?;
+
+        loop {
+            let op = match self.jeton_courant().type_ {
+                TypeJeton::PlusPetit => OperateurBinaire::PlusPetit,
+                TypeJeton::PlusGrand => OperateurBinaire::PlusGrand,
+                TypeJeton::PlusPetitEgal => OperateurBinaire::PlusPetitEgal,
+                TypeJeton::PlusGrandEgal => OperateurBinaire::PlusGrandEgal,
+                _ => break,
+            };
+            self.avancer();
+            let droite = self.parser_addition()?;
+            gauche = Expression::Binaire {
+                gauche: Box::new(gauche),
+                op,
+                droite: Box::new(droite),
+            };
+        }
+
+        Ok(gauche)
+    }
+
+    fn parser_addition(&mut self) -> Result<Expression, String> {
+        let mut gauche = self.parser_multiplication()?;
+
+        loop {
+            let op = match self.jeton_courant().type_ {
+                TypeJeton::Plus => OperateurBinaire::Addition,
+                TypeJeton::Moins => OperateurBinaire::Soustraction,
+                _ => break,
+            };
+            self.avancer();
+            let droite = self.parser_multiplication()?;
+            gauche = Expression::Binaire {
+                gauche: Box::new(gauche),
+                op,
+                droite: Box::new(droite),
+            };
+        }
+
+        Ok(gauche)
+    }
+
+    fn parser_multiplication(&mut self) -> Result<Expression, String> {
+        let mut gauche = self.parser_unaire()?;
+
+        loop {
+            let op = match self.jeton_courant().type_ {
+                TypeJeton::Fois => OperateurBinaire::Multiplication,
+                TypeJeton::Divise => OperateurBinaire::Division,
+                TypeJeton::Modulo => OperateurBinaire::Modulo,
+                _ => break,
+            };
+            self.avancer();
+            let droite = self.parser_unaire()?;
+            gauche = Expression::Binaire {
+                gauche: Box::new(gauche),
+                op,
+                droite: Box::new(droite),
+            };
+        }
+
+        Ok(gauche)
+    }
+
+    fn parser_unaire(&mut self) -> Result<Expression, String> {
+        if self.jeton_courant().type_ == TypeJeton::Non
+            || self.jeton_courant().type_ == TypeJeton::Moins
+        {
+            let op = match self.jeton_courant().type_ {
+                TypeJeton::Non => OperateurUnaie::Non,
+                TypeJeton::Moins => OperateurUnaie::Negation,
+                _ => unreachable!(),
+            };
+            self.avancer();
+            let operande = self.parser_unaire()?;
+            return Ok(Expression::Unaie {
+                op,
+                operande: Box::new(operande),
+            });
+        }
+
+        self.parser_primaire()
+    }
+
+    fn parser_primaire(&mut self) -> Result<Expression, String> {
+        match &self.jeton_courant().type_ {
+            TypeJeton::LitEntier(v) => {
+                let v = *v;
+                self.avancer();
+                Ok(Expression::LitEntier(v))
+            }
+            TypeJeton::LitDecimal(v) => {
+                let v = *v;
+                self.avancer();
+                Ok(Expression::LitDecimal(v))
+            }
+            TypeJeton::LitTexte(v) => {
+                let v = v.clone();
+                self.avancer();
+                Ok(Expression::LitTexte(v))
+            }
+            TypeJeton::Vrai => {
+                self.avancer();
+                Ok(Expression::LitBooleen(true))
+            }
+            TypeJeton::Faux => {
+                self.avancer();
+                Ok(Expression::LitBooleen(false))
+            }
+            TypeJeton::Nulle => {
+                self.avancer();
+                Ok(Expression::Nulle)
+            }
+            TypeJeton::Soi => {
+                self.avancer();
+                self.parser_suite_ident(Expression::Soi)
+            }
+            TypeJeton::Ident(_) => {
+                let nom = match self.jeton_courant().type_ {
+                    TypeJeton::Ident(ref n) => n.clone(),
+                    _ => unreachable!(),
+                };
+                self.avancer();
+
+                if self.jeton_courant().type_ == TypeJeton::AccoladeOuvrante {
+                    self.avancer();
+                    let mut champs = Vec::new();
+                    if self.jeton_courant().type_ != TypeJeton::AccoladeFermante {
+                        loop {
+                            let champ_nom = self.consommer_ident()?;
+                            self.consommer(TypeJeton::DeuxPoints)?;
+                            let valeur = self.parser_expression()?;
+                            champs.push((champ_nom, valeur));
+                            if self.jeton_courant().type_ != TypeJeton::Virgule {
+                                break;
+                            }
+                            self.avancer();
+                        }
+                    }
+                    self.consommer(TypeJeton::AccoladeFermante)?;
+                    return Ok(Expression::Nouveau {
+                        classe: nom,
+                        champs,
+                    });
+                }
+
+                self.parser_suite_ident(Expression::Ident(nom))
+            }
+            TypeJeton::ParentheseOuvrante => {
+                self.avancer();
+                let expr = self.parser_expression()?;
+                self.consommer(TypeJeton::ParentheseFermante)?;
+                Ok(expr)
+            }
+            _ => Err(self.erreur_attendu("expression")),
+        }
+    }
+
+    fn parser_suite_ident(&mut self, mut expr: Expression) -> Result<Expression, String> {
+        loop {
+            match self.jeton_courant().type_ {
+                TypeJeton::Point => {
+                    self.avancer();
+                    let champ = self.consommer_ident()?;
+                    expr = Expression::AccesChamp {
+                        objet: Box::new(expr),
+                        champ,
+                    };
+                }
+                TypeJeton::ParentheseOuvrante => {
+                    self.avancer();
+                    let mut arguments = Vec::new();
+                    if self.jeton_courant().type_ != TypeJeton::ParentheseFermante {
+                        loop {
+                            arguments.push(self.parser_expression()?);
+                            if self.jeton_courant().type_ != TypeJeton::Virgule {
+                                break;
+                            }
+                            self.avancer();
+                        }
+                    }
+                    self.consommer(TypeJeton::ParentheseFermante)?;
+                    expr = Expression::Appel {
+                        appele: Box::new(expr),
+                        arguments,
+                    };
+                }
+                _ => break,
+            }
+        }
+
+        Ok(expr)
+    }
+
+    fn consommer(&mut self, type_attendu: TypeJeton) -> Result<Jeton, String> {
+        if self.jeton_courant().type_ == type_attendu {
+            let jeton = self.jeton_courant().clone();
+            self.avancer();
+            Ok(jeton)
+        } else {
+            Err(self.erreur_attendu(&format!("{:?}", type_attendu)))
+        }
+    }
+
+    fn consommer_ident(&mut self) -> Result<String, String> {
+        match &self.jeton_courant().type_ {
+            TypeJeton::Ident(nom) => {
+                let nom = nom.clone();
+                self.avancer();
+                Ok(nom)
+            }
+            _ => Err(self.erreur_attendu("identifiant")),
+        }
+    }
+
+    fn jeton_courant(&self) -> &Jeton {
+        &self.jetons[self.position]
+    }
+
+    fn avancer(&mut self) {
+        if self.position < self.jetons.len() - 1 {
+            self.position += 1;
+        }
+    }
+
+    fn est_fin(&self) -> bool {
+        self.position >= self.jetons.len() - 1
+            || self.jetons[self.position].type_ == TypeJeton::FinFichier
+    }
+
+    fn erreur_attendu(&self, message: &str) -> String {
+        format!(
+            "Erreur à la ligne {}, colonne {} : attendu {}, trouvé {:?}",
+            self.jeton_courant().ligne,
+            self.jeton_courant().colonne,
+            message,
+            self.jeton_courant().type_
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::analyseur_lexical::AnalyseurLexical;
+
+    fn parser_source(source: &str) -> Programme {
+        let mut lexer = AnalyseurLexical::nouveau(source);
+        let jetons = lexer.analyser().unwrap();
+        let mut parser = AnalyseurSyntaxique::nouveau(jetons);
+        parser.analyser().unwrap()
+    }
+
+    #[test]
+    fn test_classe_simple() {
+        let source = "classe Compteur:\n    valeur: (entier)\n\n    fonc incrementer() -> (entier):\n        retour soi.valeur + 1\n";
+        let programme = parser_source(source);
+        assert_eq!(programme.classes.len(), 1);
+        assert_eq!(programme.classes[0].nom, "Compteur");
+        assert_eq!(programme.classes[0].champs.len(), 1);
+        assert_eq!(programme.classes[0].methodes.len(), 1);
+    }
+
+    #[test]
+    fn test_fonction_principale() {
+        let source = "fonc principal():\n    var x = 5 + 3\n    affiche(x)\n";
+        let programme = parser_source(source);
+        assert_eq!(programme.fonctions.len(), 1);
+        assert_eq!(programme.fonctions[0].nom, "principal");
+    }
+
+    #[test]
+    fn test_si_sinon() {
+        let source = "fonc verifier():\n    var x = 10\n    si (x > 5):\n        affiche(\"grand\")\n    sinon:\n        affiche(\"petit\")\n";
+        let programme = parser_source(source);
+        assert_eq!(programme.fonctions.len(), 1);
+    }
+
+    #[test]
+    fn test_si_sinon_si_alors() {
+        let source = "fonc note(n: (entier)):\n    si (n >= 16):\n        affiche(\"tres bien\")\n    sinon (n >= 14):\n        affiche(\"bien\")\n    alors:\n        affiche(\"recalé\")\n";
+        let programme = parser_source(source);
+        assert_eq!(programme.fonctions.len(), 1);
+    }
+
+    #[test]
+    fn test_tant_que() {
+        let source = "fonc boucler():\n    var i = 0\n    tantque (i < 10):\n        i = i + 1\n";
+        let programme = parser_source(source);
+        assert_eq!(programme.fonctions.len(), 1);
+    }
+
+    #[test]
+    fn test_pour() {
+        let source =
+            "fonc compter():\n    pour (var i = 0; i < 10; i = i + 1):\n        affiche(i)\n";
+        let programme = parser_source(source);
+        assert_eq!(programme.fonctions.len(), 1);
+    }
+
+    #[test]
+    fn test_creation_objet() {
+        let source = "fonc principal():\n    var p = Personne { nom: \"Alice\", age: 30 }\n    affiche(p.nom)\n";
+        let programme = parser_source(source);
+        assert_eq!(programme.fonctions.len(), 1);
+    }
+
+    #[test]
+    fn test_parametres_types() {
+        let source = "fonc ajouter(a: (entier), b: (entier)) -> (entier):\n    retour a + b\n";
+        let programme = parser_source(source);
+        assert_eq!(programme.fonctions.len(), 1);
+        assert_eq!(programme.fonctions[0].parametres.len(), 2);
+    }
+}
