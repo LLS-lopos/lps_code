@@ -10,14 +10,17 @@ pub enum TypeJeton {
     Soi,
     Affiche,
     Saisie,
+    SaisieNombre,
     Si,
     Sinon,
     Alors,
     TantQue,
     Pour,
+    Quitter,
     Vrai,
     Faux,
     Nulle,
+    Tableau,
 
     // Types
     Entier,

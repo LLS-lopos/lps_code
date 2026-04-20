@@ -8,6 +8,7 @@ pub enum Type {
     Booleen,
     Vide,
     Classe(String),
+    ClasseGenerique,
     Tableau(Box<Type>),
 }
 
@@ -20,6 +21,7 @@ impl fmt::Display for Type {
             Type::Booleen => write!(f, "booleen"),
             Type::Vide => write!(f, "vide"),
             Type::Classe(nom) => write!(f, "{}", nom),
+            Type::ClasseGenerique => write!(f, "classe"),
             Type::Tableau(interne) => write!(f, "{}[]", interne),
         }
     }
@@ -55,9 +57,15 @@ pub enum Expression {
         classe: String,
         champs: Vec<(String, Expression)>,
     },
+    Tableau(Vec<Expression>),
+    TableauTyped(Box<Type>),
+    AccesTableau {
+        tableau: Box<Expression>,
+        index: Box<Expression>,
+    },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum OperateurBinaire {
     Addition,
     Soustraction,
@@ -109,11 +117,13 @@ pub enum Instruction {
         mise_a_jour: Box<Instruction>,
         corps: Vec<Instruction>,
     },
+    Quitter,
     Affiche(Expression),
     Saisie {
         nom: String,
         type_: Option<Type>,
         prompt: String,
+        est_nombre: bool,
     },
 }
 

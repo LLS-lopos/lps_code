@@ -10,32 +10,26 @@ Lopos est un langage de programmation orienté objet compilé vers le langage C.
 Lopos/lps_code/
 ├── Cargo.toml
 ├── demo.lps                           # Exemple complet
+├── test_rpg_classe.lps               # Exemple RPG
+├── t1.lps                            # Test fonctions
 ├── README.md                          # Ce fichier
-├── DEMO.md                            # Tous les exemples de code
-├── CONTEXTE.md                        # Notes techniques du projet
-├── OBJECTIF_FINAL.md                  # Syntaxe cible
+├── CONTEXTE.md                       # Notes techniques du projet
 └── src/
-    ├── main.rs                          # CLI : --compile, --executer, --aide
-    ├── analyseur_lexical/               # Lexer (tokenisation + indentation)
-    │   ├── mod.rs
-    │   └── jeton.rs
-    ├── analyseur_syntaxique/            # Parseur (tokens → AST)
-    │   └── mod.rs
-    ├── arbre_syntaxique/                # Définitions AST
-    │   └── mod.rs
-    └── generateur_c/                    # Générateur de code C
-        └── mod.rs
+    ├── main.rs                       # CLI
+    ├── analyseur_lexical/            # Lexer
+    ├── analyseur_syntaxique/         # Parseur
+    ├── arbre_syntaxique/            # AST
+    └── generateur_c/                # Générateur C
 ```
 
 ## Installation
 
 ### Prérequis
 
-- **Rust** (cargo) — pour compiler le compilateur
-- **GCC ou Clang** — pour compiler le code C généré
+- **Rust** (cargo)
+- **GCC ou Clang**
 
 ```bash
-# Vérifier l'installation
 rustc --version
 gcc --version
 ```
@@ -52,20 +46,10 @@ cargo build --release
 ### Commandes
 
 ```bash
-lopos --compile <fichier.lps>     # Compile en executable C
-lopos --executer <fichier.lps>    # Compile et execute directement
-lopos --aide                      # Affiche cette aide
-lopos --version                   # Affiche la version
-```
-
-### Exemple rapide
-
-```bash
-# Compiler
-lopos --compile mon_programme.lps
-
-# Compiler et exécuter en une commande
-lopos --executer mon_programme.lps
+lopos -c <fichier.lps>    # Compile en executable C
+lopos -e <fichier.lps>     # Compile et execute directement
+lopos --aide               # Affiche l'aide
+lopos --version            # Affiche la version
 ```
 
 ## Syntaxe du langage
@@ -79,6 +63,8 @@ lopos --executer mon_programme.lps
 | `texte` | Chaîne de caractères | `"bonjour"` |
 | `booleen` | Vrai ou faux | `vrai`, `faux` |
 | `vide` | Absence de type | — |
+| `tableau(type)` | Tableau | `[1, 2, 3]` |
+| `classe` | Type polymorphe | `cible: (classe)` |
 
 ### Variables
 
@@ -109,112 +95,73 @@ classe Personne:
 var p = Personne { nom: "Alice", age: 30 }
 ```
 
-### Accès aux champs et méthodes
+### Méthodes et champs
 
 ```
 affiche(p.nom)
-p.age = 31
-```
-
-### Fonctions
-
-```
-fonc calculer(a: (entier), b: (entier)) -> (entier):
-    retour a + b
-
-fonc principal():
-    var resultat = calculer(5, 3)
-    affiche(resultat)
-```
-
-### Conditions
-
-```
-si (x > 10):
-    affiche("grand")
-sinon:
-    affiche("petit")
-```
-
-```
-si (note >= 16):
-    affiche("tres bien")
-sinon (note >= 14):
-    affiche("bien")
-sinon (note >= 12):
-    affiche("assez bien")
-alors:
-    affiche("recalé")
+p.saluer()
 ```
 
 ### Boucles
 
 ```
-# Tant que
-var i = 0
 tantque (i < 10):
-    affiche(i)
     i = i + 1
 
-# Pour
 pour (var i = 0; i < 10; i = i + 1):
     affiche(i)
+```
+
+### Conditions
+
+```
+si (age >= 18):
+    affiche("majeur")
+sinon (age < 10):
+    affiche("enfant")
+alors:
+    affiche("ados")
 ```
 
 ### Opérateurs
 
 | Opérateur | Description |
-|-----------|-------------|
-| `+` `-` `*` `/` `%` | Arithmétiques |
-| `==` `!=` `<` `>` `<=` `>=` | Comparaison |
-| `&&` `\|\|` `!` | Logiques |
-| `=` | Affectation |
-| `+=` `-=` `*=` `/=` `%=` | Affectation composée |
+|----------|-------------|
+| `+` | Addition |
+| `-` | Soustraction |
+| `*` | Multiplication |
+| `/` | Division |
+| `%` | Modulo |
+| `==`, `est` | Égalité |
+| `!=`, `nestpas` | Différence |
+| `<` | Plus petit |
+| `>` | Plus grand |
+| `<=` | Plus petit ou égal |
+| `>=` | Plus grand ou égal |
+| `&&`, `et` | ET logique |
+| `||`, `ou` | OU logique |
+| `!`, `non` | NON logique |
 
-### Commentaires
+### Saisie utilisateur
 
 ```
-# Commentaire sur une ligne
-
-/* Commentaire
-   sur plusieurs
-   lignes */
+var nom = saisie("Votre nom: ")
+var age = saisie_nombre("Votre âge: ")
+var prix: (decimal) = saisie_nombre("Prix: ")
 ```
 
 ## Compilation
 
-### Pipeline complet
+### Pipeline
 
 ```bash
-# 1. Compiler le compilateur Lopos
-cargo build --release
-
-# 2. Compiler un programme .lps
-lopos --compile mon_programme.lps
-# → Génère mon_programme.c et mon_programme (exécutable)
-
-# 3. Exécuter
+# Compiler
+lopos -c mon_programme.lps
 ./mon_programme
+
+# Compiler et exécuter
+lopos -e mon_programme.lps
 ```
-
-### Ou en une seule commande
-
-```bash
-lopos --executer mon_programme.lps
-```
-
-## Code C généré
-
-Le compilateur traduit le code Lopos en C structuré :
-
-| Lopos | C |
-|-------|---|
-| `classe X` | `typedef struct X { ... } X;` |
-| `classe X: \n fonc m():` | `int X_m(X* soi)` |
-| `soi.champ` | `(*soi).champ` |
-| `affiche(x)` | `printf("%d\n", x)` |
-| `var x = 5` | `int x = 5;` |
-| `fonc principal():` | `int main()` |
 
 ## Exemple complet
 
@@ -248,84 +195,12 @@ fonc principal():
     affiche(fibonacci(10))
 ```
 
-Produit le code C suivant :
-
-```c
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-typedef struct Compteur {
-    int valeur;
-} Compteur;
-
-int Compteur_incrementer(Compteur* soi) {
-    (*soi).valeur = ((*soi).valeur + 1);
-    return (*soi).valeur;
-}
-
-int Compteur_decrementer(Compteur* soi) {
-    (*soi).valeur = ((*soi).valeur - 1);
-    return (*soi).valeur;
-}
-
-int fibonacci(int n) {
-    if ((n <= 0)) {
-        return 0;
-    }
-    if ((n == 1)) {
-        return 1;
-    }
-    return (fibonacci((n - 1)) + fibonacci((n - 2)));
-}
-
-int main() {
-    Compteur c = (Compteur){ .valeur = 0 };
-    Compteur_incrementer(&c);
-    Compteur_incrementer(&c);
-    Compteur_incrementer(&c);
-    printf("%d\n", c.valeur);
-    Compteur_decrementer(&c);
-    printf("%d\n", c.valeur);
-    printf("%d\n", fibonacci(10));
-}
-```
+Résultat : `3`, `2`, `55`
 
 ## Tests
 
 ```bash
-# Exécuter tous les tests
 cargo test
-
-# Tests avec sortie détaillée
-cargo test -- --nocapture
-```
-
-## Limitations actuelles
-
-- Pas de gestion des chaînes de caractères dynamiques (pas de `malloc`/`free`)
-- Pas de tableaux
-- Pas de gestion d'erreurs avancée
-- L'inférence de type est basique
-- Pas d'import de modules
-
-## Développement
-
-```bash
-# Compiler en mode debug
-cargo build
-
-# Exécuter
-cargo run
-
-# Vérifier sans compiler
-cargo check
-
-# Formater le code
-cargo fmt
-
-# Analyser le code
-cargo clippy
 ```
 
 ## Résumé des mots-clés
@@ -337,13 +212,14 @@ cargo clippy
 | `var` | Déclarer une variable |
 | `si` | Condition |
 | `sinon` | Branche alternative |
-| `alors` | Branche par défaut finale |
+| `alors` | Branche par défaut |
 | `tantque` | Boucle tant que |
 | `pour` | Boucle pour |
 | `retour` | Retourner une valeur |
 | `soi` | Référence à l'objet courant |
 | `affiche` | Afficher une valeur |
-| `saisie` | Saisie utilisateur |
+| `saisie` | Saisie texte |
+| `saisie_nombre` | Saisie nombre |
 | `entier` | Type entier |
 | `decimal` | Type décimal |
 | `texte` | Type chaîne |
@@ -352,3 +228,9 @@ cargo clippy
 | `vrai` | Valeur vraie |
 | `faux` | Valeur fausse |
 | `nulle` | Valeur nulle |
+| `et` | ET logique |
+| `ou` | OU logique |
+| `est` | Égalité |
+| `nestpas` | Différence |
+| `quitter` | Quitter une boucle |
+| `tableau` | Type tableau |

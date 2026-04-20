@@ -171,10 +171,21 @@ impl AnalyseurSyntaxique {
                 self.avancer();
                 Ok(Type::Vide)
             }
+            TypeJeton::Classe => {
+                self.avancer();
+                Ok(Type::ClasseGenerique)
+            }
             TypeJeton::Ident(nom) => {
                 let nom = nom.clone();
                 self.avancer();
                 Ok(Type::Classe(nom))
+            }
+            TypeJeton::Tableau => {
+                self.avancer();
+                self.consommer(TypeJeton::ParentheseOuvrante)?;
+                let type_elem = self.parser_type()?;
+                self.consommer(TypeJeton::ParentheseFermante)?;
+                Ok(Type::Tableau(Box::new(type_elem)))
             }
             _ => Err(self.erreur_attendu("type")),
         }
@@ -197,6 +208,7 @@ impl AnalyseurSyntaxique {
             TypeJeton::Si => self.parser_si(),
             TypeJeton::TantQue => self.parser_tant_que(),
             TypeJeton::Pour => self.parser_pour(),
+            TypeJeton::Quitter => self.parser_quitter(),
             TypeJeton::Affiche => self.parser_affiche(),
             _ => self.parser_affectation_ou_expression(),
         }
@@ -294,6 +306,11 @@ impl AnalyseurSyntaxique {
         })
     }
 
+    fn parser_quitter(&mut self) -> Result<Instruction, String> {
+        self.consommer(TypeJeton::Quitter)?;
+        Ok(Instruction::Quitter)
+    }
+
     fn parser_affiche(&mut self) -> Result<Instruction, String> {
         self.consommer(TypeJeton::Affiche)?;
         self.consommer(TypeJeton::ParentheseOuvrante)?;
@@ -316,8 +333,16 @@ impl AnalyseurSyntaxique {
 
         self.consommer(TypeJeton::Egal)?;
 
-        if self.jeton_courant().type_ == TypeJeton::Saisie {
-            self.consommer(TypeJeton::Saisie)?;
+        if self.jeton_courant().type_ == TypeJeton::Saisie
+            || self.jeton_courant().type_ == TypeJeton::SaisieNombre
+        {
+            let est_nombre = self.jeton_courant().type_ == TypeJeton::SaisieNombre;
+
+            if est_nombre {
+                self.consommer(TypeJeton::SaisieNombre)?;
+            } else {
+                self.consommer(TypeJeton::Saisie)?;
+            }
             self.consommer(TypeJeton::ParentheseOuvrante)?;
 
             let prompt = match &self.jeton_courant().type_ {
@@ -335,6 +360,7 @@ impl AnalyseurSyntaxique {
                 nom: nom_var,
                 type_,
                 prompt,
+                est_nombre,
             })
         } else {
             let valeur = self.parser_expression()?;
@@ -581,6 +607,29 @@ impl AnalyseurSyntaxique {
                 self.consommer(TypeJeton::ParentheseFermante)?;
                 Ok(expr)
             }
+            TypeJeton::CrochetOuvrant => {
+                self.avancer();
+                let mut elements = Vec::new();
+                if self.jeton_courant().type_ != TypeJeton::CrochetFermant {
+                    loop {
+                        let elem = self.parser_expression()?;
+                        elements.push(elem);
+                        if self.jeton_courant().type_ != TypeJeton::Virgule {
+                            break;
+                        }
+                        self.avancer();
+                    }
+                }
+                self.consommer(TypeJeton::CrochetFermant)?;
+                Ok(Expression::Tableau(elements))
+            }
+            TypeJeton::Tableau => {
+                self.avancer();
+                self.consommer(TypeJeton::ParentheseOuvrante)?;
+                let type_elem = self.parser_type()?;
+                self.consommer(TypeJeton::ParentheseFermante)?;
+                Ok(Expression::TableauTyped(Box::new(type_elem)))
+            }
             _ => Err(self.erreur_attendu("expression")),
         }
     }
@@ -594,6 +643,15 @@ impl AnalyseurSyntaxique {
                     expr = Expression::AccesChamp {
                         objet: Box::new(expr),
                         champ,
+                    };
+                }
+                TypeJeton::CrochetOuvrant => {
+                    self.avancer();
+                    let index = self.parser_expression()?;
+                    self.consommer(TypeJeton::CrochetFermant)?;
+                    expr = Expression::AccesTableau {
+                        tableau: Box::new(expr),
+                        index: Box::new(index),
                     };
                 }
                 TypeJeton::ParentheseOuvrante => {
