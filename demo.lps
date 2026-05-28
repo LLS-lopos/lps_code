@@ -1,0 +1,73 @@
+fonc principal():
+    # Test Compteur
+    var c = Compteur { valeur: 0 }
+    c.incrementer()
+    c.incrementer()
+    c.incrementer()
+    affiche(c.valeur)
+    c.decrementer()
+    affiche(c.valeur)
+
+    # Test Fibonacci
+    affiche(fibonacci(10))
+
+    # Test Nombres premiers
+    pour i dans range(1, 21):
+        si (est_premier(i)):
+            affiche(i)
+
+    # Test range avec debut et fin
+    affiche("Compter de 5 a 10:")
+    pour i dans range(5, 11):
+        affiche(i)
+
+    # Test range avec pas
+    affiche("Pairs de 0 a 10:")
+    pour i dans range(0, 11, 2):
+        affiche(i)
+
+    # Test iterer sur liste (avec entier - les strings ont un bug)
+    affiche("Iterer sur liste:")
+    var ma_liste = liste()
+    ajoute(ma_liste, 1)
+    ajoute(ma_liste, 2)
+    ajoute(ma_liste, 3)
+    pour elem dans ma_liste:
+        affiche(elem)
+
+    # Test Saisie (non interactif - demo)
+    var choix = saisie("Que Faire ?")
+    affiche(choix)
+
+    # Test Saisie type entier
+    var nombre: (decimal) = saisie_nombre("Entrez un nombre")
+    affiche(nombre)
+
+    
+classe Compteur:
+    valeur: (entier)
+
+    fonc incrementer() -> (entier):
+        soi.valeur = soi.valeur + 1
+        retour soi.valeur
+
+    fonc decrementer() -> (entier):
+        soi.valeur = soi.valeur - 1
+        retour soi.valeur
+
+fonc fibonacci(n: (entier)) -> (entier):
+    si (n <= 0):
+        retour 0
+    si (n == 1):
+        retour 1
+    retour fibonacci(n - 1) + fibonacci(n - 2)
+
+fonc est_premier(n: (entier)) -> (booleen):
+    si (n < 2):
+        retour faux
+    pour i dans range(2, n):
+        si (i * i > n):
+            retour vrai
+        si (n % i == 0):
+            retour faux
+    retour vrai

@@ -2,7 +2,7 @@
 
 ## Présentation
 
-Lopos est un langage de programmation orienté objet compilé vers le langage C. Il offre une syntaxe claire en français avec des blocs définis par l'indentation (style Python).
+Lopos est un langage de programmation orienté objet construit avec rust et compilé via du code C. Il offre une syntaxe claire en français avec des blocs définis par l'indentation (style Python).
 
 ## Structure du projet
 
@@ -46,10 +46,11 @@ cargo build --release
 ### Commandes
 
 ```bash
-lopos -c <fichier.lps>    # Compile en executable C
-lopos -e <fichier.lps>     # Compile et execute directement
-lopos --aide               # Affiche l'aide
-lopos --version            # Affiche la version
+lopos -c <fichier.lps>      # Compile en executable C
+lopos -e <fichier.lps>       # Compile et execute directement
+lopos --init <nom-projet>    # Initialise un nouveau projet Lopos
+lopos --aide                 # Affiche l'aide
+lopos --version              # Affiche la version
 ```
 
 ## Syntaxe du langage
@@ -63,7 +64,8 @@ lopos --version            # Affiche la version
 | `texte` | Chaîne de caractères | `"bonjour"` |
 | `booleen` | Vrai ou faux | `vrai`, `faux` |
 | `vide` | Absence de type | — |
-| `tableau(type)` | Tableau | `[1, 2, 3]` |
+| `tableau(type)` | Tableau statique | `[1, 2, 3]` |
+| `liste(type)` | Liste dynamique | `liste()`, `ajoute(l, x)` |
 | `classe` | Type polymorphe | `cible: (classe)` |
 
 ### Variables
@@ -108,8 +110,24 @@ p.saluer()
 tantque (i < 10):
     i = i + 1
 
-pour (var i = 0; i < 10; i = i + 1):
+# Boucle pour avec range - de 0 a 9
+pour i dans range(10):
     affiche(i)
+
+# Boucle pour avec debut et fin - de 5 a 9
+pour i dans range(5, 10):
+    affiche(i)
+
+# Boucle pour avec pas - nombres pairs de 0 a 10
+pour i dans range(0, 11, 2):
+    affiche(i)
+
+# Boucle pour iterer sur une liste
+var ma_liste = liste()
+ajoute(ma_liste, "un")
+ajoute(ma_liste, "deux")
+pour elem dans ma_liste:
+    affiche(elem)
 ```
 
 ### Conditions
@@ -132,6 +150,10 @@ alors:
 | `*` | Multiplication |
 | `/` | Division |
 | `%` | Modulo |
+| `+=` | Addition et affectation |
+| `-=` | Soustraction et affectation |
+| `*=` | Multiplication et affectation |
+| `/=` | Division et affectation |
 | `==`, `est` | Égalité |
 | `!=`, `nestpas` | Différence |
 | `<` | Plus petit |
@@ -146,8 +168,54 @@ alors:
 
 ```
 var nom = saisie("Votre nom: ")
-var age = saisie_nombre("Votre âge: ")
-var prix: (decimal) = saisie_nombre("Prix: ")
+var age = saisie_nombre("Votre âge: ")        # Retourne decimal par défaut
+var entier: (entier) = saisie_nombre("Entier: ")  # Retourne entier si spécifié
+var prix: (decimal) = saisie_nombre("Prix: ")     # Retourne decimal explicite
+```
+
+### Tableaux (statiques)
+
+```
+var tab = [1, 2, 3]
+affiche(tab[0])        // 1
+```
+
+### Listes (dynamiques)
+
+Les listes supportent différents types d'éléments :
+
+```
+var liste = liste()          # Liste vide
+ajoute(liste, 1)          # Ajouter un entier
+ajoute(liste, 2.5)         # Ajouter un décimal
+ajoute(liste, "texte")    # Ajouter du texte
+affiche(taille(liste))      # Nombre d'éléments
+affiche(liste[0])          # Accéder par index
+supprime(liste, 1)         # Supprime l'élément à l'index 1
+
+# Itérer sur une liste
+var lst = liste()
+ajoute(lst, 1)
+ajoute(lst, 2)
+pour elem dans lst:
+    affiche(elem)
+```
+
+**Types supports :** entiers, décimaux (`decimal`), textes (`texte`) et types personnalisés (classes).
+var liste = liste()          // Liste vide
+ajoute(liste, 1)          // Ajouter un élément
+ajoute(liste, 2)
+ajoute(liste, 3)
+affiche(taille(liste))     // 3
+affiche(liste[0])          // 1
+supprime(liste, 1)         // Supprime l'élément à l'index 1
+```
+
+### Formatage
+
+```
+affiche("Texte" + retour())  // Texte avec retour à la ligne
+affiche("Colonne1" + tab() + "Colonne2")  // Texte avec tabulation
 ```
 
 ## Compilation
@@ -197,6 +265,51 @@ fonc principal():
 
 Résultat : `3`, `2`, `55`
 
+## Installation
+
+### Méthode 1 : Copier dans /usr/local/bin
+
+```bash
+# Compiler le compilateur
+cd /home/luderick/Lopos/lps_code && cargo build --release
+
+# Copier le binaire vers un emplacement système
+sudo cp /home/luderick/Lopos/lps_code/target/release/lopos /usr/local/bin/
+
+# Vérifier l'installation
+lopos --version
+```
+
+### Méthode 2 : Lien symbolique
+
+```bash
+# Compiler le compilateur
+cd /home/luderick/Lopos/lps_code && cargo build --release
+
+# Créer un lien symbolique
+sudo ln -s /home/luderick/Lopos/lps_code/target/release/lopos /usr/local/bin/lopos
+```
+
+Avantage : mise à jour automatique après recompilation.
+
+### Méthode 3 : PATH utilisateur
+
+Ajoutez dans `~/.bashrc` ou `~/.zshrc` :
+
+```bash
+export PATH="/home/luderick/Lopos/lps_code/target/release:$PATH"
+```
+
+Puis rechargez le fichier : `source ~/.bashrc`
+
+### Méthode 4 : Via cargo (utilisateur uniquement)
+
+```bash
+cargo install --path /home/luderick/Lopos/lps_code --locked
+```
+
+---
+
 ## Tests
 
 ```bash
@@ -215,6 +328,7 @@ cargo test
 | `alors` | Branche par défaut |
 | `tantque` | Boucle tant que |
 | `pour` | Boucle pour |
+| `dans` | Pour itérer dans range ou liste |
 | `retour` | Retourner une valeur |
 | `soi` | Référence à l'objet courant |
 | `affiche` | Afficher une valeur |
@@ -233,4 +347,14 @@ cargo test
 | `est` | Égalité |
 | `nestpas` | Différence |
 | `quitter` | Quitter une boucle |
-| `tableau` | Type tableau |
+| `+=` | Addition et affectation |
+| `-=` | Soustraction et affectation |
+| `*=` | Multiplication et affectation |
+| `/=` | Division et affectation |
+| `tableau` | Type tableau statique |
+| `liste` | Créer une liste dynamique |
+| `ajoute` | Ajouter un élément à une liste |
+| `taille` | Obtenir la taille d'une liste |
+| `supprime` | Supprimer un élément par index |
+| `retour` | Caractère retour à la ligne (`\n`) |
+| `tab` | Caractère tabulation (`\t`) |

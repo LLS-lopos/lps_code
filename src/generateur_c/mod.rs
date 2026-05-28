@@ -9,6 +9,7 @@ pub struct GenerateurC {
     types_params: HashMap<String, Type>,
     temp_count: usize,
     concat_instructions: Vec<String>,
+    types_listes: HashMap<String, String>,
 }
 
 impl GenerateurC {
@@ -20,6 +21,7 @@ impl GenerateurC {
             types_params: HashMap::new(),
             temp_count: 0,
             concat_instructions: Vec::new(),
+            types_listes: HashMap::new(),
         }
     }
 
@@ -30,12 +32,113 @@ impl GenerateurC {
         self.types_params.clear();
         self.temp_count = 0;
         self.concat_instructions.clear();
+        self.types_listes.clear();
 
         self.construire_env(programme);
 
         self.ligne("#include <stdio.h>");
         self.ligne("#include <stdlib.h>");
         self.ligne("#include <string.h>");
+        self.ligne("");
+        self.ligne("int liste_taille(void* ptr) {");
+        self.ligne("    if (!ptr) return 0;");
+        self.ligne("    int* meta = (int*)((char*)ptr - sizeof(int));");
+        self.ligne("    return meta[0];");
+        self.ligne("}");
+        self.ligne("");
+        self.ligne("void liste_ajoute(void** ptr, void* val) {");
+        self.ligne("    if (!ptr || !val) return;");
+        self.ligne("    int taille = liste_taille(*ptr);");
+        self.ligne("    int capa = taille > 0 ? *(int*)((char*)(*ptr) - sizeof(int)) : 0;");
+        self.ligne("    int new_capa = capa == 0 ? 4 : capa * 2;");
+        self.ligne("    int* new_meta = (int*)realloc(taille > 0 ? (char*)(*ptr) - sizeof(int) : NULL, sizeof(int) + new_capa * sizeof(void*));");
+        self.ligne("    if (!new_meta) return;");
+        self.ligne("    new_meta[0] = taille + 1;");
+        self.ligne("    new_meta[taille + 1] = (int)(size_t)val;");
+        self.ligne("    *ptr = (char*)new_meta + sizeof(int);");
+        self.ligne("}");
+        self.ligne("");
+        self.ligne("void liste_supprime(void* ptr, int idx) {");
+        self.ligne("    if (!ptr) return;");
+        self.ligne("    int taille = liste_taille(ptr);");
+        self.ligne("    if (idx < 0 || idx >= taille) return;");
+        self.ligne("    int* meta = (int*)((char*)ptr - sizeof(int));");
+        self.ligne("    for (int i = idx; i < taille - 1; i++) {");
+        self.ligne("        ((void**)ptr)[i] = ((void**)ptr)[i + 1];");
+        self.ligne("    }");
+        self.ligne("    meta[0]--;");
+        self.ligne("}");
+        self.ligne("");
+
+        self.ligne("void* liste_get(void* ptr, int idx) {");
+        self.ligne("    if (!ptr) return NULL;");
+        self.ligne("    int taille = liste_taille(ptr);");
+        self.ligne("    if (idx < 0 || idx >= taille) return NULL;");
+        self.ligne("    return ((void**)ptr)[idx];");
+        self.ligne("}");
+        self.ligne("");
+
+        self.ligne("void liste_ajoute_int(void** ptr, int val) {");
+        self.ligne("    if (!ptr) return;");
+        self.ligne("    int taille = liste_taille(*ptr);");
+        self.ligne("    int capa = taille > 0 ? *(int*)((char*)(*ptr) - sizeof(int)) : 0;");
+        self.ligne("    int new_capa = capa == 0 ? 4 : capa * 2;");
+        self.ligne("    int* new_meta = (int*)realloc(taille > 0 ? (char*)(*ptr) - sizeof(int) : NULL, sizeof(int) + new_capa * sizeof(int));");
+        self.ligne("    if (!new_meta) return;");
+        self.ligne("    new_meta[0] = taille + 1;");
+        self.ligne("    ((int*)((char*)new_meta + sizeof(int)))[taille] = val;");
+        self.ligne("    *ptr = (char*)new_meta + sizeof(int);");
+        self.ligne("}");
+        self.ligne("");
+
+        self.ligne("int liste_get_int(void* ptr, int idx) {");
+        self.ligne("    if (!ptr) return 0;");
+        self.ligne("    int taille = liste_taille(ptr);");
+        self.ligne("    if (idx < 0 || idx >= taille) return 0;");
+        self.ligne("    return ((int*)ptr)[idx];");
+        self.ligne("}");
+        self.ligne("");
+
+        self.ligne("void liste_ajoute_double(void** ptr, double val) {");
+        self.ligne("    if (!ptr) return;");
+        self.ligne("    int taille = liste_taille(*ptr);");
+        self.ligne("    int capa = taille > 0 ? *(int*)((char*)(*ptr) - sizeof(int)) : 0;");
+        self.ligne("    int new_capa = capa == 0 ? 4 : capa * 2;");
+        self.ligne("    int* new_meta = (int*)realloc(taille > 0 ? (char*)(*ptr) - sizeof(int) : NULL, sizeof(int) + new_capa * sizeof(double));");
+        self.ligne("    if (!new_meta) return;");
+        self.ligne("    new_meta[0] = taille + 1;");
+        self.ligne("    ((double*)((char*)new_meta + sizeof(int)))[taille] = val;");
+        self.ligne("    *ptr = (char*)new_meta + sizeof(int);");
+        self.ligne("}");
+        self.ligne("");
+
+        self.ligne("double liste_get_double(void* ptr, int idx) {");
+        self.ligne("    if (!ptr) return 0;");
+        self.ligne("    int taille = liste_taille(ptr);");
+        self.ligne("    if (idx < 0 || idx >= taille) return 0;");
+        self.ligne("    return ((double*)ptr)[idx];");
+        self.ligne("}");
+        self.ligne("");
+
+        self.ligne("void liste_ajoute_char_ptr(void** ptr, char* val) {");
+        self.ligne("    if (!ptr) return;");
+        self.ligne("    int taille = liste_taille(*ptr);");
+        self.ligne("    int capa = taille > 0 ? *(int*)((char*)(*ptr) - sizeof(int)) : 0;");
+        self.ligne("    int new_capa = capa == 0 ? 4 : capa * 2;");
+        self.ligne("    int* new_meta = (int*)realloc(taille > 0 ? (char*)(*ptr) - sizeof(int) : NULL, sizeof(int) + new_capa * sizeof(char*));");
+        self.ligne("    if (!new_meta) return;");
+        self.ligne("    new_meta[0] = taille + 1;");
+        self.ligne("    ((char**)((char*)new_meta + sizeof(int)))[taille] = val;");
+        self.ligne("    *ptr = (char*)new_meta + sizeof(int);");
+        self.ligne("}");
+        self.ligne("");
+
+        self.ligne("char* liste_get_char_ptr(void* ptr, int idx) {");
+        self.ligne("    if (!ptr) return NULL;");
+        self.ligne("    int taille = liste_taille(ptr);");
+        self.ligne("    if (idx < 0 || idx >= taille) return NULL;");
+        self.ligne("    return ((char**)ptr)[idx];");
+        self.ligne("}");
         self.ligne("");
 
         for classe in &programme.classes {
@@ -130,7 +233,10 @@ impl GenerateurC {
                         }
                     }
                 };
-                self.types_vars.insert(nom.clone(), type_c);
+                self.types_vars.insert(nom.clone(), type_c.clone());
+                if matches!(valeur, Expression::Liste(_)) && type_.is_none() {
+                    self.types_listes.insert(nom.clone(), "void*".to_string());
+                }
             }
             Instruction::Si {
                 branche_alors,
@@ -152,7 +258,9 @@ impl GenerateurC {
                     }
                 }
             }
-            Instruction::TantQue { corps, .. } | Instruction::Pour { corps, .. } => {
+            Instruction::TantQue { corps, .. }
+            | Instruction::PourRange { corps, .. }
+            | Instruction::PourIn { corps, .. } => {
                 for i in corps {
                     self.collecter_types_inst(i);
                 }
@@ -378,17 +486,68 @@ impl GenerateurC {
                 self.indent -= 1;
                 self.ligne("}");
             }
-            Instruction::Pour {
-                init,
-                condition,
-                mise_a_jour,
+            Instruction::PourRange {
+                var,
+                debut,
+                fin,
+                pas,
                 corps,
             } => {
-                let init_str = self.generer_instruction_pour_init(init, classe_courante)?;
-                let cond_str = self.generer_expression(condition, classe_courante)?;
-                let maj_str = self.generer_instruction_pour_init(mise_a_jour, classe_courante)?;
-                self.ligne(&format!("for ({}; {}; {}) {{", init_str, cond_str, maj_str));
+                let debut_str = self.generer_expression(debut, classe_courante)?;
+                let fin_str = self.generer_expression(fin, classe_courante)?;
+                let pas_str = self.generer_expression(pas, classe_courante)?;
+                self.ligne(&format!(
+                    "for (int {var} = {debut}; {var} < {fin}; {var} += {pas}) {{",
+                    var = var,
+                    debut = debut_str,
+                    fin = fin_str,
+                    pas = pas_str
+                ));
                 self.indent += 1;
+                for inst in corps {
+                    self.generer_instruction(inst, classe_courante)?;
+                }
+                self.indent -= 1;
+                self.ligne("}");
+            }
+            Instruction::PourIn {
+                var,
+                iterable,
+                corps,
+            } => {
+                let iter_str = self.generer_expression(iterable, classe_courante)?;
+                let iter_type = self.inferer_type(iterable);
+
+                let mut iter_type_str = iter_type.clone();
+                if let Expression::Ident(nom) = iterable.as_ref() {
+                    if let Some(list_type) = self.types_listes.get(nom) {
+                        iter_type_str = format!("{}*", list_type);
+                    }
+                }
+
+                self.ligne(&format!(
+                    "for (int _idx_{var} = 0; _idx_{var} < liste_taille({iter_str}); _idx_{var}++) {{",
+                    var = var,
+                    iter_str = iter_str
+                ));
+                self.indent += 1;
+                let (c_type, getter) = match iter_type_str.as_str() {
+                    "int*" | "int" | "long" => ("int".to_string(), "liste_get".to_string()),
+                    "double*" | "double" => ("double".to_string(), "liste_get_double".to_string()),
+                    "char**" | "char*" => ("char*".to_string(), "liste_get_char_ptr".to_string()),
+                    t if t.ends_with('*') => {
+                        (t.replace("*", "").to_string(), "liste_get".to_string())
+                    }
+                    _ => ("void*".to_string(), "liste_get".to_string()),
+                };
+                self.types_vars.insert(var.clone(), c_type.clone());
+                self.ligne(&format!(
+                    "{c_type} {var} = ({c_type}){getter}({iter_str}, _idx_{var});",
+                    var = var,
+                    iter_str = iter_str,
+                    c_type = c_type,
+                    getter = getter
+                ));
                 for inst in corps {
                     self.generer_instruction(inst, classe_courante)?;
                 }
@@ -401,27 +560,25 @@ impl GenerateurC {
             Instruction::Affiche(expr) => {
                 let expr_str = self.generer_expression(expr, classe_courante)?;
                 let type_expr = self.inferer_type(expr);
-                let format_spec = match type_expr.as_str() {
-                    "int" => "%d",
-                    "double" => "%f",
-                    "char*" => "%s",
-                    _ => {
-                        if let Expression::Ident(nom) = expr {
-                            if let Some(var_type) = self.types_vars.get(nom) {
-                                if *var_type == "char*" {
-                                    "%s"
-                                } else {
-                                    "%d"
-                                }
-                            } else {
-                                "%s"
-                            }
-                        } else {
-                            "%s"
-                        }
-                    }
+                let format_char = match type_expr.as_str() {
+                    "int" => "d",
+                    "double" => "lf",
+                    _ => "s",
                 };
-                self.ligne(&format!("printf(\"{}\\n\", {});", format_spec, expr_str));
+                let final_expr =
+                    if format_char == "s" && expr_str.starts_with('"') && expr_str.ends_with('"') {
+                        let inner = &expr_str[1..expr_str.len() - 1];
+                        let escaped = inner
+                            .replace('\n', "\\n")
+                            .replace('\\', "\\\\")
+                            .replace('"', "\\\"");
+                        format!("\"{}\"", escaped)
+                    } else {
+                        expr_str
+                    };
+                let c_code = format!("printf(\"%{0}SLN\", {1});", format_char, final_expr)
+                    .replace("SLN", "\\n");
+                self.ligne(&c_code);
             }
             Instruction::Saisie {
                 nom,
@@ -432,18 +589,18 @@ impl GenerateurC {
                 if *est_nombre {
                     let type_c = match type_ {
                         Some(t) => type_vers_c(t),
-                        None => "int".to_string(),
+                        None => "double".to_string(),
                     };
                     let format_spec = match type_ {
                         Some(t) => match t {
                             Type::Entier => "%d",
                             Type::Decimal => "%lf",
-                            _ => "%d",
+                            _ => "%lf",
                         },
-                        None => "%d",
+                        None => "%lf",
                     };
                     self.ligne(&format!("{} {};", type_c, nom));
-                    self.ligne(&format!("printf(\"{}\\n\", \"{}: \");", "%s", prompt));
+                    self.ligne(&format!(r#"printf("%s\n", "{}: ");"#, prompt));
                     self.ligne(&format!("scanf(\"{}\", &{});", format_spec, nom));
                     self.types_vars.insert(nom.clone(), type_c.replace("*", ""));
                 } else {
@@ -470,7 +627,12 @@ impl GenerateurC {
                     None => inferer_type_c(valeur),
                 };
                 let expr = self.generer_expression(valeur, classe_courante)?;
-                Ok(format!("{} {} = {}", type_c, nom, expr))
+
+                if matches!(valeur, Expression::Liste(_)) && type_.is_none() {
+                    self.types_listes.insert(nom.clone(), "void*".to_string());
+                }
+
+                Ok(format!("void* {} = {}", nom, expr))
             }
             Instruction::Affectation { cible, valeur } => {
                 let cible_str = self.generer_expression(cible, classe_courante)?;
@@ -581,6 +743,21 @@ impl GenerateurC {
                     _ => Err("Appel non supporte".to_string()),
                 }
             }
+            Expression::AppelRange(args) => {
+                let args_str: Vec<String> = args
+                    .iter()
+                    .map(|a| self.generer_expression(a, classe_courante))
+                    .collect::<Result<Vec<_>, _>>()?;
+                match args.len() {
+                    1 => Ok(format!("range({})", args_str[0])),
+                    2 => Ok(format!("range({}, {})", args_str[0], args_str[1])),
+                    3 => Ok(format!(
+                        "range({}, {}, {})",
+                        args_str[0], args_str[1], args_str[2]
+                    )),
+                    _ => Err("range attend 1 à 3 arguments".to_string()),
+                }
+            }
             Expression::AccesChamp { objet, champ } => {
                 let obj_str = self.generer_expression(objet, classe_courante)?;
                 let type_obj = self.inferer_type_expr(objet);
@@ -645,6 +822,62 @@ impl GenerateurC {
                 let idx = self.generer_expression(index, classe_courante)?;
                 Ok(format!("{}[{}]", tab, idx))
             }
+            Expression::Liste(elements) => {
+                let type_elem = if elements.is_empty() {
+                    "int".to_string()
+                } else {
+                    inferer_type_c(&elements[0])
+                };
+                if elements.is_empty() {
+                    Ok("((void*)malloc(4 * sizeof(void*)))".to_string())
+                } else {
+                    let mut init = String::new();
+                    for (i, elem) in elements.iter().enumerate() {
+                        if i > 0 {
+                            init.push_str(", ");
+                        }
+                        let val_str = self.generer_expression(elem, classe_courante)?;
+                        init.push_str(&val_str);
+                    }
+                    Ok(format!("(({}[]){{ {} }})", type_elem, init))
+                }
+            }
+            Expression::ListeTaille(liste) => {
+                let list = self.generer_expression(liste, classe_courante)?;
+                Ok(format!("liste_taille({})", list))
+            }
+            Expression::ListeAjoute { liste, valeur } => {
+                let list = self.generer_expression(liste, classe_courante)?;
+                let val = self.generer_expression(valeur, classe_courante)?;
+                let mut type_val = inferer_type_c(valeur);
+                type_val = type_val.trim_end_matches('*').to_string();
+
+                if let Expression::Ident(nom) = liste.as_ref() {
+                    self.types_listes.insert(nom.clone(), type_val.clone());
+                }
+
+                let func = match type_val.as_str() {
+                    "int" => "liste_ajoute_int",
+                    "double" => "liste_ajoute_double",
+                    "char*" => "liste_ajoute_char_ptr",
+                    _ => "liste_ajoute",
+                };
+                Ok(format!(
+                    "{}((void**)&{}, ({}){})",
+                    func, list, type_val, val
+                ))
+            }
+            Expression::ListeSupprime { liste, index } => {
+                let list = self.generer_expression(liste, classe_courante)?;
+                let idx = self.generer_expression(index, classe_courante)?;
+                Ok(format!("liste_supprime((void*){}, {})", list, idx))
+            }
+            Expression::ListeTaille(liste) => {
+                let list = self.generer_expression(liste, classe_courante)?;
+                Ok(format!("liste_taille({})", list))
+            }
+            Expression::RetourLigne => Ok("\"\\n\"".to_string()),
+            Expression::Tabulation => Ok("\"\\t\"".to_string()),
         }
     }
 
@@ -796,6 +1029,10 @@ fn type_vers_c(type_: &Type) -> String {
             let elt_type = type_vers_c(type_elem);
             format!("{}[]", elt_type)
         }
+        Type::Liste(type_elem) => {
+            let elt_type = type_vers_c(type_elem);
+            format!("{}*", elt_type)
+        }
     }
 }
 
@@ -847,6 +1084,7 @@ fn inferer_type_c(expr: &Expression) -> String {
             OperateurUnaie::Non => "int".to_string(),
         },
         Expression::Nouveau { classe, .. } => classe.clone(),
+        Expression::ListeTaille(_) => "int".to_string(),
         Expression::Tableau(elements) => {
             let type_elem = elements
                 .first()
@@ -855,6 +1093,14 @@ fn inferer_type_c(expr: &Expression) -> String {
             format!("{}[]", type_elem)
         }
         Expression::TableauTyped(type_elem) => type_vers_c(type_elem),
+        Expression::Liste(elements) => {
+            let type_elem = elements
+                .first()
+                .map(|e| inferer_type_c(e))
+                .unwrap_or_else(|| "int".to_string());
+            format!("{}*", type_elem)
+        }
+        Expression::ListeTaille(_) => "int".to_string(),
         _ => "int".to_string(),
     }
 }
@@ -938,10 +1184,9 @@ mod tests {
 
     #[test]
     fn test_generer_pour() {
-        let source =
-            "fonc compter():\n    pour (var i = 0; i < 10; i = i + 1):\n        affiche(i)\n";
+        let source = "fonc compter():\n    pour i dans range(10):\n        affiche(i)\n";
         let code_c = compiler_source(source);
-        assert!(code_c.contains("for (int i = 0; (i < 10); i = (i + 1))"));
+        assert!(code_c.contains("for (int i = 0; i < 10; i += 1)"));
     }
 
     #[test]

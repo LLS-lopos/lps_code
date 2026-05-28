@@ -16,11 +16,18 @@ pub enum TypeJeton {
     Alors,
     TantQue,
     Pour,
+    Dans,
     Quitter,
     Vrai,
     Faux,
     Nulle,
     Tableau,
+    Liste,
+    Ajoute,
+    Taille,
+    Supprime,
+    RetourLigne,
+    Tabulation,
 
     // Types
     Entier,

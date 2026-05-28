@@ -1,0 +1,19 @@
+fonc principal():
+    var x = 4
+    var a: (entier) = 2
+	var b: (entier) = 5
+    affiche(test(a, b))
+    
+    
+    var compte = 0
+    tantque (compte < 100):
+    	compte = compteur(compte)
+    	affiche(compte)
+    	
+    affiche("gg")
+
+fonc test(val1: (entier), val2: (entier)) -> (entier):
+    retour val1 + val2
+
+fonc compteur(val: (entier)) -> (entier):
+	retour val + 1

@@ -1,0 +1,42 @@
+classe Perso:
+    nom: (texte)
+    pv: (entier)
+    att: (entier)
+
+    fonc recevoir_degat(val: (entier)) -> (entier):
+        soi.pv = soi.pv - val
+        affiche(soi.nom+" a perdu "+val+" PV")
+
+    fonc attaque(cible: (Perso)) -> (entier):
+        affiche(soi.nom+" attaque "+cible.nom)
+        cible.pv = cible.pv - soi.att
+
+fonc principal():
+    var hero = Perso { nom: "Polo", pv: 5, att: 2 }
+    var gluant = Perso { nom: "Gluant", pv: 3, att: 1 }
+    var tour = 0
+    var running = vrai
+    tantque (running est vrai):
+        tour = tour + 1
+        affiche("----"+tour+"----")
+        var choix = saisie_nombre("1 att ou 2 def 3 fuire?") 
+
+        si (choix == 1):
+            hero.attaque(gluant)
+        sinon (choix == 2):
+            affiche("rien")
+        sinon (choix == 3):
+            affiche(hero.nom+" prend la fuite !!!")
+            quitter
+        alors:
+            affiche("mauvaise touche")
+            quitter
+        si (gluant.pv <= 0):
+            affiche("g KO")
+            running = faux
+            quitter
+        gluant.attaque(hero)
+        si (hero.pv <= 0):
+            affiche("h KO")
+            running = faux
+            quitter

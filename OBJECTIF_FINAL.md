@@ -178,30 +178,56 @@ fonc somme_1_a_100():
     affiche(total)  // 5050
 ```
 
-### Pour
+### Pour (range)
 
 ```
 fonc table_multiplication(nombre: (entier)):
-    pour (var i = 1; i <= 10; i = i + 1):
+    pour i dans range(1, 11):
         affiche(nombre * i)
 
 // Compter de 0 à 9
 fonc compter():
-    pour (var i = 0; i < 10; i = i + 1):
+    pour i dans range(10):
         affiche(i)
 
-// Compter à rebours
+// Compter à rebours (pas négatif)
 fonc rebours():
-    pour (var i = 10; i > 0; i = i - 1):
+    pour i dans range(10, 0, -1):
         affiche(i)
+
+// Avec variable dynamique
+fonc afficher_jusque(n: (entier)):
+    pour i dans range(n):
+        affiche(i)
+```
+
+### Pour (iterer sur liste)
+
+```
+fonc iterer_liste():
+    var ma_liste = liste()
+    ajoute(ma_liste, "premier")
+    ajoute(ma_liste, "deuxieme")
+    ajoute(ma_liste, "troisieme")
+    
+    // Iterer sur chaque element
+    pour elem dans ma_liste:
+        affiche(elem)
+
+    // Avec index
+    var i = 0
+    tantque (i < taille(ma_liste)):
+        affiche(i)
+        affiche(ma_liste[i])
+        i = i + 1
 ```
 
 ### Boucles imbriquées
 
 ```
 fonc triangle_etoiles():
-    pour (var i = 1; i <= 5; i = i + 1):
-        pour (var j = 0; j < i; j = j + 1):
+    pour i dans range(1, 6):
+        pour j dans range(i):
             affiche(j)
 ```
 
@@ -470,7 +496,7 @@ fonc jeu_devinette(secret: (entier)):
     var gagne = faux
 
     // Simulation de tentative
-    pour (var i = 1; i <= 10; i = i + 1):
+    pour i dans range(1, 11):
         essais = i
         si (i == secret):
             gagne = vrai
@@ -499,7 +525,7 @@ classe ConvertisseurTemperature:
         retour (f - 32) * 5 / 9
 
     fonc afficher_table():
-        pour (var c = 0; c <= 100; c = c + 10):
+        pour c dans range(0, 101, 10):
             var f = soi.celsius_vers_fahrenheit(c)
             affiche(c)
             affiche(f)
@@ -606,9 +632,11 @@ fonc factorielle(n: (entier)) -> (entier):
 fonc est_premier(n: (entier)) -> (booleen):
     si (n < 2):
         retour faux
-    pour (var i = 2; i * i <= n; i = i + 1):
+    var i = 2
+    tantque (i * i <= n):
         si (n % i == 0):
             retour faux
+        i = i + 1
     retour vrai
 
 fonc principal():
@@ -626,7 +654,7 @@ fonc principal():
     affiche(factorielle(6))
 
     // Test nombres premiers
-    pour (var i = 1; i <= 20; i = i + 1):
+    pour i dans range(1, 21):
         si (est_premier(i)):
             affiche(i)
 ```
@@ -646,11 +674,10 @@ classe Perso:
     fonc recevoir_degat(val: (entier)) -> (entier):
         soi.pv = soi.pv - val
         affiche(soi.nom+" a perdu "+val+" PV")
-        retour 0
 
     fonc attaque(cible: (Perso)) -> (entier):
         affiche(soi.nom+" attaque "+cible.nom)
-        retour 0
+        cible.pv = cible.pv - soi.att
 
 fonc principal():
     var hero = Perso { nom: "Polo", pv: 5, att: 2 }
@@ -712,6 +739,7 @@ gcc programme.c -o programme
 | `alors`   | Fin De Condition                |
 | `tantque` | Boucle tant que                 |
 | `pour`    | Boucle pour                     |
+| `dans`    | Iterer dans range ou liste       |
 | `retour`  | Retourner une valeur            |
 | `soi`     | Référence à l'objet courant     |
 | `affiche` | Afficher une valeur             |
@@ -724,3 +752,141 @@ gcc programme.c -o programme
 | `faux`    | Valeur fausse                   |
 | `nulle`   | Valeur nulle                    |
 | `saisie`  | Saisie clavier Utilisateur      |
+| `liste`   | Créer une liste dynamique        |
+| `ajoute`  | Ajouter un élément à une liste  |
+| `taille`  | Obtenir la taille d'une liste   |
+| `supprime`| Supprimer un élément par index  |
+| `retour`  | Retour à la ligne (`\n`)        |
+| `tab`     | Tabulation (`\t`)              |
+
+## 12. Listes dynamiques
+
+```
+fonc tester_listes():
+    // Créer une liste vide
+    var liste = liste()
+    
+    // Ajouter des éléments
+    ajoute(liste, 1)
+    ajoute(liste, 2)
+    ajoute(liste, 3)
+    
+    affiche(taille(liste))  // 3
+    
+    // Accéder aux éléments
+    affiche(liste[0])      // 1
+    affiche(liste[1])      // 2
+    affiche(liste[2])      // 3
+    
+    // Supprimer un élément
+    supprime(liste, 1)     // Supprime l'élément à l'index 1
+    
+    affiche(taille(liste))  // 2
+    affiche(liste[0])      // 1
+    affiche(liste[1])      // 3 (l'élément à l'index 2 a été déplacé)
+```
+
+### Tableau vs Liste
+
+| Syntaxe | Type | Description |
+|---------|------|-------------|
+| `[1, 2, 3]` | Tableau statique | Taille fixe, allocation automatique |
+| `liste()` | Liste dynamique | Taille variable, allocation mémoire |
+
+### Exemple avec différents types
+
+```
+fonc listes_types():
+    // Liste d'entiers
+    var entiers = liste()
+    ajoute(entiers, 10)
+    ajoute(entiers, 20)
+    
+    // Liste de textes
+    var textes = liste()
+    ajoute(textes, "bonjour")
+    ajoute(textes, "monde")
+    
+    // Accès aux éléments - utiliser tantque ou plage avec liste
+    var i = 0
+    tantque (i < taille(entiers)):
+        affiche(entiers[i])
+        i = i + 1
+```
+
+## 13. Formatage de sortie
+
+### Retour à la ligne et tabulation
+
+```
+fonc formater_sortie():
+    affiche("Ligne 1" + retour())    // Retour à la ligne
+    affiche("Col1" + tab() + "Col2")  // Tabulation entre les colonnes
+    
+    // Utilisation pratique
+    pour i dans range(3):
+        affiche("Item " + i + tab() + "valeur " + (i * 10))
+```
+
+### Example complet avec formatage
+
+```
+fonc tableau_formate():
+    var entetes = ["Nom", "Age", "Ville"]
+    var lignes = liste()
+    ajoute(lignes, ["Alice", "25", "Paris"])
+    affiche(lignes[0] + tab() + lignes[1])
+```
+
+### Utilisation avec les listes
+
+```
+fonc liste_formatee():
+    var ma_liste = liste()
+    ajouter(ma_liste, "Premier")
+    ajouter(ma_liste, "Deuxieme")
+    ajouter(ma_liste, "Troisieme")
+    
+    // Affichage formaté
+    var i = 0
+    tantque (i < taille(ma_liste)):
+        affiche(i + ": " + ma_liste[i] + retour())
+        i = i + 1
+```
+
+
+---
+analyse mon projet puis ajoute une option --init "nom_projet"
+
+structure du projet
+
+nom_projet
+    |
+    nom_projet.lps
+    Makefile
+
+contenue du nom_projet.lps
+```lps
+fonc principal():
+    affiche("Hello World !!!")
+```
+contenue du Makefile
+```Makefile
+FICHIER :=  nom_projet \
+
+run:
+    @for f in $(FICHIER); do \
+        ./lopos -c $$f.lps; \
+        rm -rf ./$$f.c; \
+    done
+
+clear:
+    @for f in $(FICHIER); do \
+        rm -rf ./$$f; \
+    done
+
+test:
+    @for f in $(FICHIER); do \
+        ./$$f; \
+    done
+```

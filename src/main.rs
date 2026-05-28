@@ -45,6 +45,15 @@ fn main() -> Result<(), String> {
             afficher_version();
             Ok(())
         }
+        "--init" => {
+            if args.len() < 3 {
+                return Err(
+                    "Erreur : aucun nom de projet specifie\nUtilisation : lopos --init <nom-projet>"
+                        .to_string(),
+                );
+            }
+            init_projet(&args[2])
+        }
         _ => Err(format!(
             "Commande inconnue : {}\nUtilisez 'lopos --aide' pour l'aide ou 'lopos --version' pour la version",
             args[1]
@@ -115,12 +124,37 @@ fn afficher_aide() {
     println!("Utilisation :");
     println!("  lopos --compile <fichier.lps>    Compile un fichier .lps en executable");
     println!("  lopos --executer <fichier.lps>   Compile et execute un fichier .lps");
+    println!("  lopos --init <nom-projet>        Initialise un nouveau projet Lopos");
     println!("  lopos --aide                     Affiche cette aide");
     println!("  lopos --version                  Affiche la version");
     println!("");
     println!("Exemples :");
     println!("  lopos --compile mon_programme.lps");
     println!("  lopos --executer mon_programme.lps");
+}
+
+fn init_projet(nom: &str) -> Result<(), String> {
+    fs::create_dir_all(nom)
+        .map_err(|e| format!("Erreur : impossible de creer le dossier '{}': {}", nom, e))?;
+
+    let contenu_lps = "fonc principal():\n    affiche(\"Hello World !!!\")\n";
+    let fichier_lps = format!("{}/{}.lps", nom, nom);
+    fs::write(&fichier_lps, contenu_lps)
+        .map_err(|e| format!("Erreur : impossible d'ecrire '{}': {}", fichier_lps, e))?;
+
+    let contenu_makefile = format!(
+        "FICHIER := {nom} \\\n\nrun:\n\t@for f in $(FICHIER); do \\\n\t\tlopos -c $$f.lps; \\\n\t\trm -rf ./$$f.c; \\\n\tdone\n\nclear:\n\t@for f in $(FICHIER); do \\\n\t\trm -rf ./$$f; \\\n\tdone\n\ntest:\n\t@for f in $(FICHIER); do \\\n\t\t./$$f; \\\n\tdone\n",
+        nom = nom
+    );
+    let fichier_makefile = format!("{}/Makefile", nom);
+    fs::write(&fichier_makefile, contenu_makefile)
+        .map_err(|e| format!("Erreur : impossible d'ecrire '{}': {}", fichier_makefile, e))?;
+
+    println!("Projet '{}' initialise avec succes !", nom);
+    println!("  {}/", nom);
+    println!("  +-- {}.lps", nom);
+    println!("  +-- Makefile");
+    Ok(())
 }
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");

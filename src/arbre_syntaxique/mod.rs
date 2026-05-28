@@ -10,6 +10,7 @@ pub enum Type {
     Classe(String),
     ClasseGenerique,
     Tableau(Box<Type>),
+    Liste(Box<Type>),
 }
 
 impl fmt::Display for Type {
@@ -23,6 +24,7 @@ impl fmt::Display for Type {
             Type::Classe(nom) => write!(f, "{}", nom),
             Type::ClasseGenerique => write!(f, "classe"),
             Type::Tableau(interne) => write!(f, "{}[]", interne),
+            Type::Liste(interne) => write!(f, "{}*", interne),
         }
     }
 }
@@ -49,6 +51,7 @@ pub enum Expression {
         appele: Box<Expression>,
         arguments: Vec<Expression>,
     },
+    AppelRange(Vec<Expression>),
     AccesChamp {
         objet: Box<Expression>,
         champ: String,
@@ -63,6 +66,18 @@ pub enum Expression {
         tableau: Box<Expression>,
         index: Box<Expression>,
     },
+    Liste(Vec<Expression>),
+    ListeTaille(Box<Expression>),
+    ListeAjoute {
+        liste: Box<Expression>,
+        valeur: Box<Expression>,
+    },
+    ListeSupprime {
+        liste: Box<Expression>,
+        index: Box<Expression>,
+    },
+    RetourLigne,
+    Tabulation,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -111,10 +126,16 @@ pub enum Instruction {
         condition: Expression,
         corps: Vec<Instruction>,
     },
-    Pour {
-        init: Box<Instruction>,
-        condition: Expression,
-        mise_a_jour: Box<Instruction>,
+    PourRange {
+        var: String,
+        debut: Box<Expression>,
+        fin: Box<Expression>,
+        pas: Box<Expression>,
+        corps: Vec<Instruction>,
+    },
+    PourIn {
+        var: String,
+        iterable: Box<Expression>,
         corps: Vec<Instruction>,
     },
     Quitter,

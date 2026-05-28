@@ -187,6 +187,13 @@ impl AnalyseurSyntaxique {
                 self.consommer(TypeJeton::ParentheseFermante)?;
                 Ok(Type::Tableau(Box::new(type_elem)))
             }
+            TypeJeton::Liste => {
+                self.avancer();
+                self.consommer(TypeJeton::ParentheseOuvrante)?;
+                let type_elem = self.parser_type()?;
+                self.consommer(TypeJeton::ParentheseFermante)?;
+                Ok(Type::Liste(Box::new(type_elem)))
+            }
             _ => Err(self.erreur_attendu("type")),
         }
     }
@@ -284,26 +291,51 @@ impl AnalyseurSyntaxique {
 
     fn parser_pour(&mut self) -> Result<Instruction, String> {
         self.consommer(TypeJeton::Pour)?;
-        self.consommer(TypeJeton::ParentheseOuvrante)?;
+        let var_nom = self.consomm_nom_var()?;
+        self.consommer(TypeJeton::Dans)?;
 
-        let init = Box::new(self.parser_instruction()?);
-        self.consommer(TypeJeton::PointVirgule)?;
-        let condition = self.parser_expression()?;
-        self.consommer(TypeJeton::PointVirgule)?;
-        let mise_a_jour = Box::new(self.parser_affectation_ou_expression()?);
+        let iterable = self.parser_expression()?;
 
-        self.consommer(TypeJeton::ParentheseFermante)?;
         self.consommer(TypeJeton::DeuxPoints)?;
         self.consommer(TypeJeton::DebutBloc)?;
         let corps = self.parser_corps_bloc()?;
         self.consommer(TypeJeton::FinBloc)?;
 
-        Ok(Instruction::Pour {
-            init,
-            condition,
-            mise_a_jour,
-            corps,
-        })
+        match iterable {
+            Expression::AppelRange(arguments) => {
+                let n = arguments.len();
+                let (debut, fin, pas) = match n {
+                    1 => (
+                        Box::new(Expression::LitEntier(0)),
+                        Box::new(arguments[0].clone()),
+                        Box::new(Expression::LitEntier(1)),
+                    ),
+                    2 => (
+                        Box::new(arguments[0].clone()),
+                        Box::new(arguments[1].clone()),
+                        Box::new(Expression::LitEntier(1)),
+                    ),
+                    3 => (
+                        Box::new(arguments[0].clone()),
+                        Box::new(arguments[1].clone()),
+                        Box::new(arguments[2].clone()),
+                    ),
+                    _ => return Err("range attend 1 à 3 arguments".to_string()),
+                };
+                Ok(Instruction::PourRange {
+                    var: var_nom,
+                    debut,
+                    fin,
+                    pas,
+                    corps,
+                })
+            }
+            _ => Ok(Instruction::PourIn {
+                var: var_nom,
+                iterable: Box::new(iterable),
+                corps,
+            }),
+        }
     }
 
     fn parser_quitter(&mut self) -> Result<Instruction, String> {
@@ -322,7 +354,7 @@ impl AnalyseurSyntaxique {
 
     fn parser_declaration_var(&mut self) -> Result<Instruction, String> {
         self.consommer(TypeJeton::Var)?;
-        let nom_var = self.consommer_ident()?;
+        let nom_var = self.consomm_nom_var()?;
 
         let type_ = if self.jeton_courant().type_ == TypeJeton::DeuxPoints {
             self.avancer();
@@ -375,16 +407,65 @@ impl AnalyseurSyntaxique {
     fn parser_affectation_ou_expression(&mut self) -> Result<Instruction, String> {
         let expr = self.parser_expression()?;
 
-        if self.jeton_courant().type_ == TypeJeton::Egal {
-            self.avancer();
-            let valeur = self.parser_expression()?;
-            return Ok(Instruction::Affectation {
-                cible: expr,
-                valeur,
-            });
+        match self.jeton_courant().type_ {
+            TypeJeton::Egal => {
+                self.avancer();
+                let valeur = self.parser_expression()?;
+                Ok(Instruction::Affectation {
+                    cible: expr,
+                    valeur,
+                })
+            }
+            TypeJeton::PlusEgal => {
+                self.avancer();
+                let valeur = self.parser_expression()?;
+                Ok(Instruction::Affectation {
+                    cible: expr.clone(),
+                    valeur: Expression::Binaire {
+                        gauche: Box::new(expr),
+                        op: OperateurBinaire::Addition,
+                        droite: Box::new(valeur),
+                    },
+                })
+            }
+            TypeJeton::MoinsEgal => {
+                self.avancer();
+                let valeur = self.parser_expression()?;
+                Ok(Instruction::Affectation {
+                    cible: expr.clone(),
+                    valeur: Expression::Binaire {
+                        gauche: Box::new(expr),
+                        op: OperateurBinaire::Soustraction,
+                        droite: Box::new(valeur),
+                    },
+                })
+            }
+            TypeJeton::FoisEgal => {
+                self.avancer();
+                let valeur = self.parser_expression()?;
+                Ok(Instruction::Affectation {
+                    cible: expr.clone(),
+                    valeur: Expression::Binaire {
+                        gauche: Box::new(expr),
+                        op: OperateurBinaire::Multiplication,
+                        droite: Box::new(valeur),
+                    },
+                })
+            }
+            TypeJeton::DiviseEgal => {
+                self.avancer();
+                let valeur = self.parser_expression()?;
+                Ok(Instruction::Affectation {
+                    cible: expr.clone(),
+                    valeur: Expression::Binaire {
+                        gauche: Box::new(expr),
+                        op: OperateurBinaire::Division,
+                        droite: Box::new(valeur),
+                    },
+                })
+            }
+            _ => Ok(Instruction::Expression(expr)),
         }
-
-        Ok(Instruction::Expression(expr))
     }
 
     fn parser_expression_parenthese(&mut self) -> Result<Expression, String> {
@@ -630,6 +711,18 @@ impl AnalyseurSyntaxique {
                 self.consommer(TypeJeton::ParentheseFermante)?;
                 Ok(Expression::TableauTyped(Box::new(type_elem)))
             }
+            TypeJeton::Liste | TypeJeton::Ajoute | TypeJeton::Taille | TypeJeton::Supprime => {
+                let nom = match self.jeton_courant().type_ {
+                    TypeJeton::Liste => "liste",
+                    TypeJeton::Ajoute => "ajoute",
+                    TypeJeton::Taille => "taille",
+                    TypeJeton::Supprime => "supprime",
+                    _ => "",
+                }
+                .to_string();
+                self.avancer();
+                self.parser_suite_ident(Expression::Ident(nom))
+            }
             _ => Err(self.erreur_attendu("expression")),
         }
     }
@@ -656,6 +749,59 @@ impl AnalyseurSyntaxique {
                 }
                 TypeJeton::ParentheseOuvrante => {
                     self.avancer();
+
+                    if let Expression::Ident(nom) = &expr {
+                        if nom == "liste" {
+                            if self.jeton_courant().type_ == TypeJeton::ParentheseFermante {
+                                self.avancer();
+                                return Ok(Expression::Liste(Vec::new()));
+                            }
+                        } else if nom == "taille"
+                            || nom == "ajoute"
+                            || nom == "supprime"
+                            || nom == "range"
+                        {
+                            let mut args = Vec::new();
+                            while self.jeton_courant().type_ != TypeJeton::ParentheseFermante {
+                                args.push(self.parser_expression()?);
+                                if self.jeton_courant().type_ == TypeJeton::Virgule {
+                                    self.avancer();
+                                } else {
+                                    break;
+                                }
+                            }
+                            self.consommer(TypeJeton::ParentheseFermante)?;
+
+                            if nom == "taille" && args.len() == 1 {
+                                return Ok(Expression::ListeTaille(Box::new(
+                                    args.into_iter().next().unwrap(),
+                                )));
+                            } else if nom == "ajoute" && args.len() == 2 {
+                                return Ok(Expression::ListeAjoute {
+                                    liste: Box::new(args[0].clone()),
+                                    valeur: Box::new(args[1].clone()),
+                                });
+                            } else if nom == "supprime" && args.len() == 2 {
+                                return Ok(Expression::ListeSupprime {
+                                    liste: Box::new(args[0].clone()),
+                                    index: Box::new(args[1].clone()),
+                                });
+                            } else if nom == "range" {
+                                return Ok(Expression::AppelRange(args));
+                            }
+                            return Ok(Expression::Appel {
+                                appele: Box::new(expr.clone()),
+                                arguments: args,
+                            });
+                        } else if nom == "retour" {
+                            self.consommer(TypeJeton::ParentheseFermante)?;
+                            return Ok(Expression::RetourLigne);
+                        } else if nom == "tab" {
+                            self.consommer(TypeJeton::ParentheseFermante)?;
+                            return Ok(Expression::Tabulation);
+                        }
+                    }
+
                     let mut arguments = Vec::new();
                     if self.jeton_courant().type_ != TypeJeton::ParentheseFermante {
                         loop {
@@ -667,6 +813,33 @@ impl AnalyseurSyntaxique {
                         }
                     }
                     self.consommer(TypeJeton::ParentheseFermante)?;
+
+                    if let Expression::Ident(nom) = &expr {
+                        if nom == "liste" {
+                            return Ok(Expression::Liste(Vec::new()));
+                        } else if nom == "taille" && arguments.len() == 1 {
+                            return Ok(Expression::ListeTaille(Box::new(
+                                arguments.into_iter().next().unwrap(),
+                            )));
+                        } else if nom == "ajoute" && arguments.len() == 2 {
+                            let liste = arguments[0].clone();
+                            let valeur = arguments[1].clone();
+                            return Ok(Expression::ListeAjoute {
+                                liste: Box::new(liste),
+                                valeur: Box::new(valeur),
+                            });
+                        } else if nom == "supprime" && arguments.len() == 2 {
+                            return Ok(Expression::ListeSupprime {
+                                liste: Box::new(arguments[0].clone()),
+                                index: Box::new(arguments[1].clone()),
+                            });
+                        } else if nom == "retour" {
+                            return Ok(Expression::RetourLigne);
+                        } else if nom == "tab" {
+                            return Ok(Expression::Tabulation);
+                        }
+                    }
+
                     expr = Expression::Appel {
                         appele: Box::new(expr),
                         arguments,
@@ -697,6 +870,29 @@ impl AnalyseurSyntaxique {
                 Ok(nom)
             }
             _ => Err(self.erreur_attendu("identifiant")),
+        }
+    }
+
+    fn consomm_nom_var(&mut self) -> Result<String, String> {
+        match &self.jeton_courant().type_ {
+            TypeJeton::Ident(nom) => {
+                let nom = nom.clone();
+                self.avancer();
+                Ok(nom)
+            }
+            TypeJeton::Liste | TypeJeton::Taille | TypeJeton::Ajoute | TypeJeton::Supprime => {
+                let nom = match self.jeton_courant().type_ {
+                    TypeJeton::Liste => "liste",
+                    TypeJeton::Taille => "taille",
+                    TypeJeton::Ajoute => "ajoute",
+                    TypeJeton::Supprime => "supprime",
+                    _ => "",
+                }
+                .to_string();
+                self.avancer();
+                Ok(nom)
+            }
+            _ => Err(self.erreur_attendu("nom de variable")),
         }
     }
 
@@ -779,8 +975,7 @@ mod tests {
 
     #[test]
     fn test_pour() {
-        let source =
-            "fonc compter():\n    pour (var i = 0; i < 10; i = i + 1):\n        affiche(i)\n";
+        let source = "fonc compter():\n    pour i dans range(10):\n        affiche(i)\n";
         let programme = parser_source(source);
         assert_eq!(programme.fonctions.len(), 1);
     }

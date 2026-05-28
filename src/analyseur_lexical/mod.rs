@@ -117,6 +117,7 @@ impl AnalyseurLexical {
                     }
                 }
                 Some('/') => {
+                    self.avancer();
                     if self.correspond_a('/') {
                         self.sauter_commentaire_ligne();
                         continue;
@@ -125,7 +126,6 @@ impl AnalyseurLexical {
                         self.sauter_commentaire_bloc();
                         continue;
                     }
-                    self.avancer();
                     if self.correspond_a('=') {
                         jetons.push(Jeton::nouveau(
                             TypeJeton::DiviseEgal,
@@ -456,8 +456,15 @@ impl AnalyseurLexical {
             "alors" => TypeJeton::Alors,
             "tantque" => TypeJeton::TantQue,
             "pour" => TypeJeton::Pour,
+            "dans" => TypeJeton::Dans,
             "quitter" => TypeJeton::Quitter,
             "tableau" => TypeJeton::Tableau,
+            "liste" => TypeJeton::Liste,
+            "retour" => TypeJeton::RetourLigne,
+            "tab" => TypeJeton::Tabulation,
+            "ajoute" => TypeJeton::Ajoute,
+            "taille" => TypeJeton::Taille,
+            "supprime" => TypeJeton::Supprime,
             "et" => TypeJeton::Et,
             "ou" => TypeJeton::Ou,
             "est" => TypeJeton::DoubleEgal,
@@ -600,12 +607,23 @@ mod tests {
 
     #[test]
     fn test_operateurs_composes() {
-        let source = "x += 5\ny -= 3\nz *= 2\na //= 4";
+        let source = "x += 5\ny -= 3\nz *= 2\na /= 4";
         let mut lexer = AnalyseurLexical::nouveau(source);
         let jetons = lexer.analyser().unwrap();
 
         assert!(jetons.iter().any(|j| j.type_ == TypeJeton::PlusEgal));
         assert!(jetons.iter().any(|j| j.type_ == TypeJeton::MoinsEgal));
         assert!(jetons.iter().any(|j| j.type_ == TypeJeton::FoisEgal));
+    }
+
+    #[test]
+    fn test_division() {
+        let source = "a / b";
+        let mut lexer = AnalyseurLexical::nouveau(source);
+        let jetons = lexer.analyser().unwrap();
+
+        assert_eq!(jetons[0].type_, TypeJeton::Ident("a".to_string()));
+        assert_eq!(jetons[1].type_, TypeJeton::Divise);
+        assert_eq!(jetons[2].type_, TypeJeton::Ident("b".to_string()));
     }
 }
