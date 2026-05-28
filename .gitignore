@@ -1,1 +1,4 @@
 /target
+/Lopos-Web
+**.c
+**.lps
