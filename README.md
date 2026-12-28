@@ -66,6 +66,7 @@ lopos --version              # Affiche la version
 | `vide` | Absence de type | — |
 | `tableau(type)` | Tableau statique | `[1, 2, 3]` |
 | `liste(type)` | Liste dynamique | `liste()`, `ajoute(l, x)` |
+| `dictionnaire(cle, valeur)` | Dictionnaire clé-valeur | `{"un": 1, "deux": 2}` |
 | `classe` | Type polymorphe | `cible: (classe)` |
 
 ### Variables
@@ -202,14 +203,50 @@ pour elem dans lst:
 ```
 
 **Types supports :** entiers, décimaux (`decimal`), textes (`texte`) et types personnalisés (classes).
-var liste = liste()          // Liste vide
-ajoute(liste, 1)          // Ajouter un élément
-ajoute(liste, 2)
-ajoute(liste, 3)
-affiche(taille(liste))     // 3
-affiche(liste[0])          // 1
-supprime(liste, 1)         // Supprime l'élément à l'index 1
+
+### Dictionnaires
+
+Les dictionnaires stockent des paires clé-valeur avec une syntaxe proche de Python :
+
 ```
+# Création avec littéral
+var d = {"un": 1, "deux": 2, "trois": 3}
+
+# Création vide
+var d = {}
+var d = dictionnaire()
+
+# Accès et modification
+affiche(d.cle("un"))         # 1
+d.cle("un") = 42
+affiche(d.cle("un"))         # 42
+
+# Récupérer toutes les valeurs (liste)
+var valeurs = d.valeur()
+pour v dans valeurs:
+    affiche(v)
+
+# Type annotation
+var d: (dictionnaire(texte, entier)) = {}
+```
+
+**Gestion des types :** le type des valeurs est inféré à partir de la première paire du littéral (ou `int` par défaut pour `dictionnaire()` / `{}`). Il est mémorisé par variable : toutes les valeurs d'un même dictionnaire doivent partager ce type. Les `dict_set_TYPE` / `dict_get_TYPE` en C sont choisis automatiquement (`int`, `double`, `char*` ; sinon `dict_set_str` / `dict_get_str`). Les clés sont des textes.
+
+### Imports de modules
+
+```lps
+# Import total du module math.lps
+import (math)
+
+# Import sélectif de symboles spécifiques
+dans (math) import (addition, Compteur)
+
+# Chemins relatifs
+import (sous_dossier/mon_module)
+import (../bib/utils)
+```
+
+Les imports sont résolus avant la génération C, relativement au dossier du fichier qui les déclare. Les modules déjà résolus ne sont inclus qu'une fois (les cycles sont donc tolérés).
 
 ### Formatage
 
@@ -353,8 +390,20 @@ cargo test
 | `/=` | Division et affectation |
 | `tableau` | Type tableau statique |
 | `liste` | Créer une liste dynamique |
+| `dictionnaire` | Créer un dictionnaire ou type dictionnaire |
+| `cle` | Accéder à une clé d'un dictionnaire |
+| `valeur` | Récupérer les valeurs d'un dictionnaire |
 | `ajoute` | Ajouter un élément à une liste |
 | `taille` | Obtenir la taille d'une liste |
 | `supprime` | Supprimer un élément par index |
 | `retour` | Caractère retour à la ligne (`\n`) |
 | `tab` | Caractère tabulation (`\t`) |
+| `import` | Importer un module entier |
+| `dans` | Import sélectif depuis un module |
+
+## Limites connues
+
+- **Imports** : les classes et fonctions importées sont fusionnées dans un espace de noms unique ; les collisions de noms ne sont pas détectées (la dernière définition l'emporte dans le C généré). Seules les classes et fonctions de premier niveau sont importables, pas les variables globales ni les alias.
+- **Dictionnaires** : pas de vérification statique des types de clés/valeurs ; le type de valeur est fixé par la première entrée et les clés doivent être des chaînes. `.valeur()` retourne une liste dynamique typée selon le type de valeur mémorisé.
+- **Erreurs** : le parseur indique ligne/colonne, mais plusieurs erreurs du générateur C et de la résolution d'imports sont des messages textuels sans position source.
+- **Mémoire** : les chaînes, listes et dictionnaires générés ne sont pas libérés explicitement (pas de `free` sur les données allouées).

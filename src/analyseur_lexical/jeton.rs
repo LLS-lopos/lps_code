@@ -18,6 +18,8 @@ pub enum TypeJeton {
     Pour,
     Dans,
     Quitter,
+    Import,
+    Dictionnaire,
     Vrai,
     Faux,
     Nulle,
@@ -26,7 +28,6 @@ pub enum TypeJeton {
     Ajoute,
     Taille,
     Supprime,
-    RetourLigne,
     Tabulation,
 
     // Types
@@ -63,7 +64,6 @@ pub enum TypeJeton {
     FoisEgal,
     DiviseEgal,
     ModuloEgal,
-    DiviseEntiereEgal,
 
     // Délimiteurs
     ParentheseOuvrante,

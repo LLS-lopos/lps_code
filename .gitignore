@@ -1,5 +1,13 @@
 /target
 /Lopos-Web
+/.idea/workspace.xml
 
-/**.*c
-/**.*lps
+*.c
+/demo
+/t1
+/test_rpg_classe
+/test_dict
+/test_dict2
+/test_dict3
+/test_dict_valeur
+/test_dict_valeur2

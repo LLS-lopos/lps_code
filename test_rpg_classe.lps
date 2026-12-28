@@ -32,11 +32,11 @@ fonc principal():
             affiche("mauvaise touche")
             quitter
         si (gluant.pv <= 0):
-            affiche("g KO")
+            affiche("gluant KO")
             running = faux
             quitter
         gluant.attaque(hero)
         si (hero.pv <= 0):
-            affiche("h KO")
+            affiche("hero KO")
             running = faux
             quitter

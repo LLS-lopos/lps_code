@@ -1,0 +1,5 @@
+fonc principal():
+    var d = {"un": 1, "deux": 2, "trois": 3}
+    var vals = d.valeur()
+    pour v dans vals:
+        affiche(v)

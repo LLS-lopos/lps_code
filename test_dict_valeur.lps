@@ -1,0 +1,8 @@
+fonc principal():
+    var d = {"un": 1, "deux": 2, "trois": 3}
+    affiche(d.valeur())
+    affiche(d.cle("un").valeur())
+    affiche(d.cle("deux").valeur())
+    d.cle("un").valeur() = 42
+    affiche(d.cle("un").valeur())
+    affiche(d.valeur())

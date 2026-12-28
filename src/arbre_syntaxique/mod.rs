@@ -11,6 +11,7 @@ pub enum Type {
     ClasseGenerique,
     Tableau(Box<Type>),
     Liste(Box<Type>),
+    Dictionnaire(Box<Type>, Box<Type>),
 }
 
 impl fmt::Display for Type {
@@ -25,6 +26,7 @@ impl fmt::Display for Type {
             Type::ClasseGenerique => write!(f, "classe"),
             Type::Tableau(interne) => write!(f, "{}[]", interne),
             Type::Liste(interne) => write!(f, "{}*", interne),
+            Type::Dictionnaire(cle, valeur) => write!(f, "{}:{}*", cle, valeur),
         }
     }
 }
@@ -78,6 +80,7 @@ pub enum Expression {
     },
     RetourLigne,
     Tabulation,
+    Dictionnaire(Vec<(Expression, Expression)>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -178,7 +181,14 @@ pub struct Fonction {
 }
 
 #[derive(Debug, Clone)]
+pub struct Import {
+    pub module: String,
+    pub symboles: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
 pub struct Programme {
+    pub imports: Vec<Import>,
     pub classes: Vec<Classe>,
     pub fonctions: Vec<Fonction>,
 }

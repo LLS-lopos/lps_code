@@ -1,15 +1,14 @@
+use crate::analyse_semantique::{self, EnvironnementTypes};
+use crate::generateur::Generateur;
 use crate::arbre_syntaxique::{Type, *};
-use std::collections::HashMap;
 use std::fmt::Write;
 
 pub struct GenerateurC {
     sortie: String,
     indent: usize,
-    types_vars: HashMap<String, String>,
-    types_params: HashMap<String, Type>,
+    env: EnvironnementTypes,
     temp_count: usize,
     concat_instructions: Vec<String>,
-    types_listes: HashMap<String, String>,
 }
 
 impl GenerateurC {
@@ -17,24 +16,20 @@ impl GenerateurC {
         Self {
             sortie: String::new(),
             indent: 0,
-            types_vars: HashMap::new(),
-            types_params: HashMap::new(),
+            env: EnvironnementTypes::nouveau(),
             temp_count: 0,
             concat_instructions: Vec::new(),
-            types_listes: HashMap::new(),
         }
     }
 
     pub fn generer(&mut self, programme: &Programme) -> Result<String, String> {
         self.sortie.clear();
         self.indent = 0;
-        self.types_vars.clear();
-        self.types_params.clear();
+        self.env.effacer();
         self.temp_count = 0;
         self.concat_instructions.clear();
-        self.types_listes.clear();
 
-        self.construire_env(programme);
+        self.env.construire_env(programme);
 
         self.ligne("#include <stdio.h>");
         self.ligne("#include <stdlib.h>");
@@ -141,6 +136,186 @@ impl GenerateurC {
         self.ligne("}");
         self.ligne("");
 
+        self.ligne("typedef struct {");
+        self.ligne("    char** cles;");
+        self.ligne("    void** valeurs;");
+        self.ligne("    int taille;");
+        self.ligne("    int capacite;");
+        self.ligne("} DictInterne;");
+        self.ligne("");
+        self.ligne("void* dict_creer() {");
+        self.ligne("    DictInterne* d = (DictInterne*)malloc(sizeof(DictInterne));");
+        self.ligne("    d->cles = (char**)malloc(4 * sizeof(char*));");
+        self.ligne("    d->valeurs = (void**)malloc(4 * sizeof(void*));");
+        self.ligne("    d->taille = 0;");
+        self.ligne("    d->capacite = 4;");
+        self.ligne("    return (void*)d;");
+        self.ligne("}");
+        self.ligne("");
+        self.ligne("void dict_set_str(void* d, char* cle, void* val) {");
+        self.ligne("    DictInterne* dict = (DictInterne*)d;");
+        self.ligne("    if (!dict) return;");
+        self.ligne("    for (int i = 0; i < dict->taille; i++) {");
+        self.ligne("        if (strcmp(dict->cles[i], cle) == 0) {");
+        self.ligne("            dict->valeurs[i] = val;");
+        self.ligne("            return;");
+        self.ligne("        }");
+        self.ligne("    }");
+        self.ligne("    if (dict->taille >= dict->capacite) {");
+        self.ligne("        dict->capacite *= 2;");
+        self.ligne("        dict->cles = (char**)realloc(dict->cles, dict->capacite * sizeof(char*));");
+        self.ligne("        dict->valeurs = (void**)realloc(dict->valeurs, dict->capacite * sizeof(void*));");
+        self.ligne("    }");
+        self.ligne("    dict->cles[dict->taille] = cle;");
+        self.ligne("    dict->valeurs[dict->taille] = val;");
+        self.ligne("    dict->taille++;");
+        self.ligne("}");
+        self.ligne("");
+        self.ligne("void* dict_get_str(void* d, char* cle) {");
+        self.ligne("    DictInterne* dict = (DictInterne*)d;");
+        self.ligne("    if (!dict) return NULL;");
+        self.ligne("    for (int i = 0; i < dict->taille; i++) {");
+        self.ligne("        if (strcmp(dict->cles[i], cle) == 0) {");
+        self.ligne("            return dict->valeurs[i];");
+        self.ligne("        }");
+        self.ligne("    }");
+        self.ligne("    return NULL;");
+        self.ligne("}");
+        self.ligne("");
+        self.ligne("void dict_set_int(void* d, char* cle, int val) {");
+        self.ligne("    DictInterne* dict = (DictInterne*)d;");
+        self.ligne("    if (!dict) return;");
+        self.ligne("    for (int i = 0; i < dict->taille; i++) {");
+        self.ligne("        if (strcmp(dict->cles[i], cle) == 0) {");
+        self.ligne("            dict->valeurs[i] = (void*)(size_t)val;");
+        self.ligne("            return;");
+        self.ligne("        }");
+        self.ligne("    }");
+        self.ligne("    if (dict->taille >= dict->capacite) {");
+        self.ligne("        dict->capacite *= 2;");
+        self.ligne("        dict->cles = (char**)realloc(dict->cles, dict->capacite * sizeof(char*));");
+        self.ligne("        dict->valeurs = (void**)realloc(dict->valeurs, dict->capacite * sizeof(void*));");
+        self.ligne("    }");
+        self.ligne("    dict->cles[dict->taille] = cle;");
+        self.ligne("    dict->valeurs[dict->taille] = (void*)(size_t)val;");
+        self.ligne("    dict->taille++;");
+        self.ligne("}");
+        self.ligne("");
+        self.ligne("int dict_get_int(void* d, char* cle) {");
+        self.ligne("    DictInterne* dict = (DictInterne*)d;");
+        self.ligne("    if (!dict) return 0;");
+        self.ligne("    for (int i = 0; i < dict->taille; i++) {");
+        self.ligne("        if (strcmp(dict->cles[i], cle) == 0) {");
+        self.ligne("            return (int)(size_t)dict->valeurs[i];");
+        self.ligne("        }");
+        self.ligne("    }");
+        self.ligne("    return 0;");
+        self.ligne("}");
+        self.ligne("");
+        self.ligne("void dict_set_double(void* d, char* cle, double val) {");
+        self.ligne("    DictInterne* dict = (DictInterne*)d;");
+        self.ligne("    if (!dict) return;");
+        self.ligne("    double* p = (double*)malloc(sizeof(double));");
+        self.ligne("    *p = val;");
+        self.ligne("    for (int i = 0; i < dict->taille; i++) {");
+        self.ligne("        if (strcmp(dict->cles[i], cle) == 0) {");
+        self.ligne("            free(dict->valeurs[i]);");
+        self.ligne("            dict->valeurs[i] = (void*)p;");
+        self.ligne("            return;");
+        self.ligne("        }");
+        self.ligne("    }");
+        self.ligne("    if (dict->taille >= dict->capacite) {");
+        self.ligne("        dict->capacite *= 2;");
+        self.ligne("        dict->cles = (char**)realloc(dict->cles, dict->capacite * sizeof(char*));");
+        self.ligne("        dict->valeurs = (void**)realloc(dict->valeurs, dict->capacite * sizeof(void*));");
+        self.ligne("    }");
+        self.ligne("    dict->cles[dict->taille] = cle;");
+        self.ligne("    dict->valeurs[dict->taille] = (void*)p;");
+        self.ligne("    dict->taille++;");
+        self.ligne("}");
+        self.ligne("");
+        self.ligne("double dict_get_double(void* d, char* cle) {");
+        self.ligne("    DictInterne* dict = (DictInterne*)d;");
+        self.ligne("    if (!dict) return 0.0;");
+        self.ligne("    for (int i = 0; i < dict->taille; i++) {");
+        self.ligne("        if (strcmp(dict->cles[i], cle) == 0) {");
+        self.ligne("            return *(double*)dict->valeurs[i];");
+        self.ligne("        }");
+        self.ligne("    }");
+        self.ligne("    return 0.0;");
+        self.ligne("}");
+        self.ligne("");
+        self.ligne("void dict_set_char_ptr(void* d, char* cle, char* val) {");
+        self.ligne("    DictInterne* dict = (DictInterne*)d;");
+        self.ligne("    if (!dict) return;");
+        self.ligne("    for (int i = 0; i < dict->taille; i++) {");
+        self.ligne("        if (strcmp(dict->cles[i], cle) == 0) {");
+        self.ligne("            dict->valeurs[i] = (void*)val;");
+        self.ligne("            return;");
+        self.ligne("        }");
+        self.ligne("    }");
+        self.ligne("    if (dict->taille >= dict->capacite) {");
+        self.ligne("        dict->capacite *= 2;");
+        self.ligne("        dict->cles = (char**)realloc(dict->cles, dict->capacite * sizeof(char*));");
+        self.ligne("        dict->valeurs = (void**)realloc(dict->valeurs, dict->capacite * sizeof(void*));");
+        self.ligne("    }");
+        self.ligne("    dict->cles[dict->taille] = cle;");
+        self.ligne("    dict->valeurs[dict->taille] = (void*)val;");
+        self.ligne("    dict->taille++;");
+        self.ligne("}");
+        self.ligne("");
+        self.ligne("char* dict_get_char_ptr(void* d, char* cle) {");
+        self.ligne("    DictInterne* dict = (DictInterne*)d;");
+        self.ligne("    if (!dict) return NULL;");
+        self.ligne("    for (int i = 0; i < dict->taille; i++) {");
+        self.ligne("        if (strcmp(dict->cles[i], cle) == 0) {");
+        self.ligne("            return (char*)dict->valeurs[i];");
+        self.ligne("        }");
+        self.ligne("    }");
+        self.ligne("    return NULL;");
+        self.ligne("}");
+        self.ligne("");
+        self.ligne("void* dict_valeurs_int(void* d) {");
+        self.ligne("    DictInterne* dict = (DictInterne*)d;");
+        self.ligne("    if (!dict) return NULL;");
+        self.ligne("    void* result = NULL;");
+        self.ligne("    for (int i = 0; i < dict->taille; i++) {");
+        self.ligne("        liste_ajoute_int(&result, (int)(size_t)dict->valeurs[i]);");
+        self.ligne("    }");
+        self.ligne("    return result;");
+        self.ligne("}");
+        self.ligne("");
+        self.ligne("void* dict_valeurs_double(void* d) {");
+        self.ligne("    DictInterne* dict = (DictInterne*)d;");
+        self.ligne("    if (!dict) return NULL;");
+        self.ligne("    void* result = NULL;");
+        self.ligne("    for (int i = 0; i < dict->taille; i++) {");
+        self.ligne("        liste_ajoute_double(&result, *(double*)dict->valeurs[i]);");
+        self.ligne("    }");
+        self.ligne("    return result;");
+        self.ligne("}");
+        self.ligne("");
+        self.ligne("void* dict_valeurs_char_ptr(void* d) {");
+        self.ligne("    DictInterne* dict = (DictInterne*)d;");
+        self.ligne("    if (!dict) return NULL;");
+        self.ligne("    void* result = NULL;");
+        self.ligne("    for (int i = 0; i < dict->taille; i++) {");
+        self.ligne("        liste_ajoute_char_ptr(&result, (char*)dict->valeurs[i]);");
+        self.ligne("    }");
+        self.ligne("    return result;");
+        self.ligne("}");
+        self.ligne("");
+        self.ligne("void* dict_valeurs_str(void* d) {");
+        self.ligne("    DictInterne* dict = (DictInterne*)d;");
+        self.ligne("    if (!dict) return NULL;");
+        self.ligne("    void* result = NULL;");
+        self.ligne("    for (int i = 0; i < dict->taille; i++) {");
+        self.ligne("        liste_ajoute(&result, dict->valeurs[i]);");
+        self.ligne("    }");
+        self.ligne("    return result;");
+        self.ligne("}");
+        self.ligne("");
+
         for classe in &programme.classes {
             self.generer_struct_classe(classe)?;
         }
@@ -150,17 +325,17 @@ impl GenerateurC {
         }
 
         for fonction in &programme.fonctions {
-            let type_retour_c = type_vers_c(&fonction.type_retour);
+            let type_retour_c = analyse_semantique::type_vers_cible(&fonction.type_retour);
             let mut params = String::new();
             for (i, (nom, type_)) in fonction.parametres.iter().enumerate() {
                 if i > 0 {
                     params.push_str(", ");
                 }
-                let type_c = type_vers_c(type_);
+                let type_c = analyse_semantique::type_vers_cible(type_);
                 let type_non_pointeur = type_c.trim_end_matches('*');
                 if type_c == "void" || type_c == "void*" {
                     params.push_str(&format!("void* {}", nom));
-                } else if est_type_primitif(&type_c) {
+                } else if analyse_semantique::est_type_primitif(&type_c) {
                     params.push_str(&format!("{} {}", type_non_pointeur, nom));
                 } else {
                     params.push_str(&format!("{}* {}", type_non_pointeur, nom));
@@ -195,85 +370,11 @@ impl GenerateurC {
         Ok(self.sortie.clone())
     }
 
-    fn construire_env(&mut self, programme: &Programme) {
-        for classe in &programme.classes {
-            for methode in &classe.methodes {
-                self.types_vars
-                    .insert("soi".to_string(), classe.nom.clone());
-                self.types_params
-                    .insert("soi".to_string(), Type::Classe(classe.nom.clone()));
-                for (nom, type_) in &methode.parametres {
-                    self.types_params.insert(nom.clone(), type_.clone());
-                }
-                for inst in &methode.corps {
-                    self.collecter_types_inst(inst);
-                }
-            }
-        }
-        for fonction in &programme.fonctions {
-            for (nom, type_) in &fonction.parametres {
-                self.types_params.insert(nom.clone(), type_.clone());
-            }
-            for inst in &fonction.corps {
-                self.collecter_types_inst(inst);
-            }
-        }
-    }
-
-    fn collecter_types_inst(&mut self, inst: &Instruction) {
-        match inst {
-            Instruction::Var { nom, type_, valeur } => {
-                let type_c = match type_ {
-                    Some(t) => type_vers_c(t),
-                    None => {
-                        if let Expression::Nouveau { classe, .. } = valeur {
-                            classe.clone()
-                        } else {
-                            inferer_type_c(valeur)
-                        }
-                    }
-                };
-                self.types_vars.insert(nom.clone(), type_c.clone());
-                if matches!(valeur, Expression::Liste(_)) && type_.is_none() {
-                    self.types_listes.insert(nom.clone(), "void*".to_string());
-                }
-            }
-            Instruction::Si {
-                branche_alors,
-                branches_sinon,
-                branche_alors_defaut,
-                ..
-            } => {
-                for i in branche_alors {
-                    self.collecter_types_inst(i);
-                }
-                for (_, corps) in branches_sinon {
-                    for i in corps {
-                        self.collecter_types_inst(i);
-                    }
-                }
-                if let Some(corps) = branche_alors_defaut {
-                    for i in corps {
-                        self.collecter_types_inst(i);
-                    }
-                }
-            }
-            Instruction::TantQue { corps, .. }
-            | Instruction::PourRange { corps, .. }
-            | Instruction::PourIn { corps, .. } => {
-                for i in corps {
-                    self.collecter_types_inst(i);
-                }
-            }
-            _ => {}
-        }
-    }
-
     fn generer_struct_classe(&mut self, classe: &Classe) -> Result<(), String> {
         self.ligne(&format!("typedef struct {} {{", classe.nom));
         self.indent += 1;
         for champ in &classe.champs {
-            let type_c = type_vers_c(&champ.type_);
+            let type_c = analyse_semantique::type_vers_cible(&champ.type_);
             self.ligne(&format!("{} {};", type_c, champ.nom));
         }
         self.indent -= 1;
@@ -284,14 +385,14 @@ impl GenerateurC {
 
     fn generer_signatures_methodes(&mut self, classe: &Classe) -> Result<(), String> {
         for methode in &classe.methodes {
-            let type_retour_c = type_vers_c(&methode.type_retour);
+            let type_retour_c = analyse_semantique::type_vers_cible(&methode.type_retour);
             let mut params = format!("{}* soi", classe.nom);
             for (nom, type_) in &methode.parametres {
-                let type_c = type_vers_c(type_);
+                let type_c = analyse_semantique::type_vers_cible(type_);
                 let type_non_pointeur = type_c.trim_end_matches('*');
                 if type_c == "void" {
                     params.push_str(&format!(", void* {}", nom));
-                } else if est_type_primitif(&type_c) {
+                } else if analyse_semantique::est_type_primitif(&type_c) {
                     params.push_str(&format!(", {} {}", type_non_pointeur, nom));
                 } else {
                     params.push_str(&format!(", {}* {}", type_non_pointeur, nom));
@@ -306,14 +407,14 @@ impl GenerateurC {
 
     fn generer_methodes_classe(&mut self, classe: &Classe) -> Result<(), String> {
         for methode in &classe.methodes {
-            let type_retour_c = type_vers_c(&methode.type_retour);
+            let type_retour_c = analyse_semantique::type_vers_cible(&methode.type_retour);
             let mut params = format!("{}* soi", classe.nom);
             for (nom, type_) in &methode.parametres {
-                let type_c = type_vers_c(type_);
+                let type_c = analyse_semantique::type_vers_cible(type_);
                 let type_non_pointeur = type_c.trim_end_matches('*');
                 if type_c == "void" {
                     params.push_str(&format!(", void* {}", nom));
-                } else if est_type_primitif(&type_c) {
+                } else if analyse_semantique::est_type_primitif(&type_c) {
                     params.push_str(&format!(", {} {}", type_non_pointeur, nom));
                 } else {
                     params.push_str(&format!(", {}* {}", type_non_pointeur, nom));
@@ -329,21 +430,21 @@ impl GenerateurC {
             types_vars_methode.insert("soi".to_string(), classe.nom.clone());
 
             for (nom, type_) in &methode.parametres {
-                let type_c = type_vers_c(type_);
+                let type_c = analyse_semantique::type_vers_cible(type_);
                 let type_sans_etoile = type_c.trim_end_matches('*').to_string();
                 types_vars_methode.insert(nom.clone(), type_sans_etoile);
                 types_params_methode.insert(nom.clone(), type_.clone());
             }
 
-            let old_types_vars = std::mem::replace(&mut self.types_vars, types_vars_methode);
-            let old_types_params = std::mem::replace(&mut self.types_params, types_params_methode);
+            let old_types_vars = std::mem::replace(&mut self.env.types_vars, types_vars_methode);
+            let old_types_params = std::mem::replace(&mut self.env.types_params, types_params_methode);
 
             for instruction in &methode.corps {
                 self.generer_instruction(instruction, Some(classe))?;
             }
 
-            self.types_vars = old_types_vars;
-            self.types_params = old_types_params;
+            self.env.types_vars = old_types_vars;
+            self.env.types_params = old_types_params;
 
             self.indent -= 1;
             self.ligne("}");
@@ -353,17 +454,17 @@ impl GenerateurC {
     }
 
     fn generer_fonction(&mut self, fonction: &Fonction, nom_c: &str) -> Result<(), String> {
-        let type_retour_c = type_vers_c(&fonction.type_retour);
+        let type_retour_c = analyse_semantique::type_vers_cible(&fonction.type_retour);
         let mut params = String::new();
         for (i, (nom, type_)) in fonction.parametres.iter().enumerate() {
             if i > 0 {
                 params.push_str(", ");
             }
-            let type_c = type_vers_c(type_);
+            let type_c = analyse_semantique::type_vers_cible(type_);
             let type_non_pointeur = type_c.trim_end_matches('*');
             if type_c == "void" || type_c == "void*" {
                 params.push_str(&format!("void* {}", nom));
-            } else if est_type_primitif(&type_c) {
+            } else if analyse_semantique::est_type_primitif(&type_c) {
                 params.push_str(&format!("{} {}", type_non_pointeur, nom));
             } else {
                 params.push_str(&format!("{}* {}", type_non_pointeur, nom));
@@ -374,10 +475,10 @@ impl GenerateurC {
         self.indent += 1;
 
         for (nom, type_) in &fonction.parametres {
-            let type_c = type_vers_c(type_);
+            let type_c = analyse_semantique::type_vers_cible(type_);
             let type_sans_etoile = type_c.replace("*", "");
-            self.types_vars.insert(nom.clone(), type_sans_etoile);
-            self.types_params.insert(nom.clone(), type_.clone());
+            self.env.types_vars.insert(nom.clone(), type_sans_etoile);
+            self.env.types_params.insert(nom.clone(), type_.clone());
         }
 
         for instruction in &fonction.corps {
@@ -385,8 +486,8 @@ impl GenerateurC {
         }
 
         for nom in fonction.parametres.iter().map(|(n, _)| n.clone()) {
-            self.types_vars.remove(&nom);
-            self.types_params.remove(&nom);
+            self.env.types_vars.remove(&nom);
+            self.env.types_params.remove(&nom);
         }
 
         self.indent -= 1;
@@ -402,16 +503,35 @@ impl GenerateurC {
         classe_courante: Option<&Classe>,
     ) -> Result<(), String> {
         match instruction {
+            Instruction::Var { nom, type_: _, valeur: Expression::Dictionnaire(paires) } => {
+                let val_type = paires.first()
+                    .map(|(_, v)| analyse_semantique::inferer_type_cible(v))
+                    .unwrap_or_else(|| "int".to_string());
+                self.ligne(&format!("void* {} = dict_creer();", nom));
+                for (cle_expr, val_expr) in paires {
+                    let cle = self.generer_expression(cle_expr, classe_courante)?;
+                    let val = self.generer_expression(val_expr, classe_courante)?;
+                    let func = match val_type.as_str() {
+                        "int" => "dict_set_int",
+                        "double" => "dict_set_double",
+                        "char*" => "dict_set_char_ptr",
+                        _ => "dict_set_str",
+                    };
+                    self.ligne(&format!("{}({}, {}, {});", func, nom, cle, val));
+                }
+                self.env.types_vars.insert(nom.clone(), "void*".to_string());
+                self.env.types_dicts.insert(nom.clone(), val_type);
+            }
             Instruction::Var { nom, type_, valeur } => {
                 let est_tableau = matches!(valeur, Expression::Tableau(_));
                 let type_c = match type_ {
-                    Some(t) => type_vers_c(t),
-                    None => inferer_type_c(valeur),
+                    Some(t) => analyse_semantique::type_vers_cible(t),
+                    None => self.env.inferer_type(valeur),
                 };
                 let expr = self.generer_expression(valeur, classe_courante)?;
 
-                let type_nom = if type_c == "char*" {
-                    "char*".to_string()
+                let type_nom = if type_c == "char*" || type_c == "void*" {
+                    type_c.clone()
                 } else if type_c == "char*[]" {
                     "char*[]".to_string()
                 } else {
@@ -427,12 +547,43 @@ impl GenerateurC {
                 } else {
                     self.ligne(&format!("{} {} = {};", type_c, nom, expr));
                 }
-                self.types_vars.insert(nom.clone(), type_nom);
+                let is_dict = matches!(valeur, Expression::Dictionnaire(_))
+                    || matches!(valeur, Expression::Appel { appele, .. } if matches!(appele.as_ref(), Expression::Ident(n) if n == "dictionnaire"));
+                if is_dict {
+                    self.env.types_dicts.insert(nom.clone(), "int".to_string());
+                }
+                self.env.types_vars.insert(nom.clone(), type_nom);
             }
             Instruction::Affectation { cible, valeur } => {
-                let cible_str = self.generer_expression(cible, classe_courante)?;
-                let valeur_str = self.generer_expression(valeur, classe_courante)?;
-                self.ligne(&format!("{} = {};", cible_str, valeur_str));
+                let dict_info = self.env.dict_cle_appel(cible)
+                    .filter(|(nom, _)| self.env.types_dicts.contains_key(nom))
+                    .map(|(nom, cle)| {
+                        let val_type = self.env.types_dicts.get(&nom).cloned().unwrap_or_else(|| "int".to_string());
+                        (nom, cle.clone(), val_type)
+                    });
+                if let Some((nom_dict, cle_expr, stored_val_type)) = dict_info {
+                    let dict_str = self.generer_expression(&Expression::Ident(nom_dict.clone()), classe_courante)?;
+                    let cle_str = self.generer_expression(&cle_expr, classe_courante)?;
+                    let val_str = self.generer_expression(valeur, classe_courante)?;
+                    let val_type = if stored_val_type == "int" {
+                        let inferred = self.env.inferer_type(valeur);
+                        if inferred != "int" { inferred } else { stored_val_type.clone() }
+                    } else {
+                        stored_val_type.clone()
+                    };
+                    let func = match val_type.as_str() {
+                        "int" => "dict_set_int",
+                        "double" => "dict_set_double",
+                        "char*" => "dict_set_char_ptr",
+                        _ => "dict_set_str",
+                    };
+                    self.env.types_dicts.insert(nom_dict.clone(), val_type);
+                    self.ligne(&format!("{}({}, {}, {});", func, dict_str, cle_str, val_str));
+                } else {
+                    let cible_str = self.generer_expression(cible, classe_courante)?;
+                    let valeur_str = self.generer_expression(valeur, classe_courante)?;
+                    self.ligne(&format!("{} = {};", cible_str, valeur_str));
+                }
             }
             Instruction::Retour(expr) => {
                 let expr_str = self.generer_expression(expr, classe_courante)?;
@@ -516,11 +667,11 @@ impl GenerateurC {
                 corps,
             } => {
                 let iter_str = self.generer_expression(iterable, classe_courante)?;
-                let iter_type = self.inferer_type(iterable);
+                let iter_type = self.env.inferer_type(iterable);
 
                 let mut iter_type_str = iter_type.clone();
                 if let Expression::Ident(nom) = iterable.as_ref() {
-                    if let Some(list_type) = self.types_listes.get(nom) {
+                    if let Some(list_type) = self.env.types_listes.get(nom) {
                         iter_type_str = format!("{}*", list_type);
                     }
                 }
@@ -532,7 +683,7 @@ impl GenerateurC {
                 ));
                 self.indent += 1;
                 let (c_type, getter) = match iter_type_str.as_str() {
-                    "int*" | "int" | "long" => ("int".to_string(), "liste_get".to_string()),
+                    "int*" | "int" | "long" => ("int".to_string(), "liste_get_int".to_string()),
                     "double*" | "double" => ("double".to_string(), "liste_get_double".to_string()),
                     "char**" | "char*" => ("char*".to_string(), "liste_get_char_ptr".to_string()),
                     t if t.ends_with('*') => {
@@ -540,7 +691,7 @@ impl GenerateurC {
                     }
                     _ => ("void*".to_string(), "liste_get".to_string()),
                 };
-                self.types_vars.insert(var.clone(), c_type.clone());
+                self.env.types_vars.insert(var.clone(), c_type.clone());
                 self.ligne(&format!(
                     "{c_type} {var} = ({c_type}){getter}({iter_str}, _idx_{var});",
                     var = var,
@@ -559,7 +710,7 @@ impl GenerateurC {
             }
             Instruction::Affiche(expr) => {
                 let expr_str = self.generer_expression(expr, classe_courante)?;
-                let type_expr = self.inferer_type(expr);
+                let type_expr = self.env.inferer_type(expr);
                 let format_char = match type_expr.as_str() {
                     "int" => "d",
                     "double" => "lf",
@@ -588,7 +739,7 @@ impl GenerateurC {
             } => {
                 if *est_nombre {
                     let type_c = match type_ {
-                        Some(t) => type_vers_c(t),
+                        Some(t) => analyse_semantique::type_vers_cible(t),
                         None => "double".to_string(),
                     };
                     let format_spec = match type_ {
@@ -602,45 +753,17 @@ impl GenerateurC {
                     self.ligne(&format!("{} {};", type_c, nom));
                     self.ligne(&format!(r#"printf("%s\n", "{}: ");"#, prompt));
                     self.ligne(&format!("scanf(\"{}\", &{});", format_spec, nom));
-                    self.types_vars.insert(nom.clone(), type_c.replace("*", ""));
+                self.env.types_vars.insert(nom.clone(), "void*".to_string());
                 } else {
                     self.ligne(&format!("char {}[256];", nom));
                     self.ligne(&format!("printf(\"{}\\n\", \"{}: \");", "%s", prompt));
                     self.ligne(&format!("fgets({}, 256, stdin);", nom));
                     self.ligne(&format!("{}[strcspn({}, \"\\n\")] = 0;", nom, nom));
-                    self.types_vars.insert(nom.clone(), "char*".to_string());
+                    self.env.types_vars.insert(nom.clone(), "char*".to_string());
                 }
             }
         }
         Ok(())
-    }
-
-    fn generer_instruction_pour_init(
-        &mut self,
-        instruction: &Instruction,
-        classe_courante: Option<&Classe>,
-    ) -> Result<String, String> {
-        match instruction {
-            Instruction::Var { nom, type_, valeur } => {
-                let type_c = match type_ {
-                    Some(t) => type_vers_c(t),
-                    None => inferer_type_c(valeur),
-                };
-                let expr = self.generer_expression(valeur, classe_courante)?;
-
-                if matches!(valeur, Expression::Liste(_)) && type_.is_none() {
-                    self.types_listes.insert(nom.clone(), "void*".to_string());
-                }
-
-                Ok(format!("void* {} = {}", nom, expr))
-            }
-            Instruction::Affectation { cible, valeur } => {
-                let cible_str = self.generer_expression(cible, classe_courante)?;
-                let valeur_str = self.generer_expression(valeur, classe_courante)?;
-                Ok(format!("{} = {}", cible_str, valeur_str))
-            }
-            _ => Ok(String::new()),
-        }
     }
 
     fn generer_expression(
@@ -658,8 +781,8 @@ impl GenerateurC {
             Expression::Soi => Ok("(*soi)".to_string()),
             Expression::Binaire { gauche, op, droite } => {
                 if *op == OperateurBinaire::Addition {
-                    let type_g = inferer_type_c(gauche);
-                    let type_d = inferer_type_c(droite);
+                    let type_g = analyse_semantique::inferer_type_cible(gauche);
+                    let type_d = analyse_semantique::inferer_type_cible(droite);
                     if type_g == "char*" || type_d == "char*" {
                         return self.generer_concatenation(gauche, droite, classe_courante);
                     }
@@ -698,9 +821,59 @@ impl GenerateurC {
 
                 match appele.as_ref() {
                     Expression::AccesChamp { objet, champ } => {
+                        if champ == "cle" {
+                            if let Expression::Ident(obj_nom) = objet.as_ref() {
+                                let val_type = self.env.types_dicts.get(obj_nom).cloned();
+                                if let Some(ref val_type) = val_type {
+                                    let obj_str = self.generer_expression(objet, classe_courante)?;
+                                    let key_str = args_str[0].clone();
+                                    let func = match val_type.as_str() {
+                                        "int" => "dict_get_int",
+                                        "double" => "dict_get_double",
+                                        "char*" => "dict_get_char_ptr",
+                                        _ => "dict_get_str",
+                                    };
+                                    return Ok(format!("{}({}, {})", func, obj_str, key_str));
+                                }
+                            }
+                        } else if champ == "valeur" && arguments.is_empty() {
+                            if let Expression::Appel { appele: inner_appele, arguments: inner_args } = objet.as_ref() {
+                                if let Expression::AccesChamp { objet: inner_objet, champ: inner_champ } = inner_appele.as_ref() {
+                                    if inner_champ == "cle" && inner_args.len() == 1 {
+                                        if let Expression::Ident(obj_nom) = inner_objet.as_ref() {
+                                            if self.env.types_dicts.contains_key(obj_nom) {
+                                                let val_type = self.env.types_dicts.get(obj_nom).cloned().unwrap_or_default();
+                                                let obj_str = self.generer_expression(inner_objet, classe_courante)?;
+                                                let key_str = self.generer_expression(&inner_args[0], classe_courante)?;
+                                                let func = match val_type.as_str() {
+                                                    "int" => "dict_get_int",
+                                                    "double" => "dict_get_double",
+                                                    "char*" => "dict_get_char_ptr",
+                                                    _ => "dict_get_str",
+                                                };
+                                                return Ok(format!("{}({}, {})", func, obj_str, key_str));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if let Expression::Ident(obj_nom) = objet.as_ref() {
+                                let val_type = self.env.types_dicts.get(obj_nom).cloned();
+                                if let Some(ref val_type) = val_type {
+                                    let obj_str = self.generer_expression(objet, classe_courante)?;
+                                    let func = match val_type.as_str() {
+                                        "int" => "dict_valeurs_int",
+                                        "double" => "dict_valeurs_double",
+                                        "char*" => "dict_valeurs_char_ptr",
+                                        _ => "dict_valeurs_str",
+                                    };
+                                    return Ok(format!("{}({})", func, obj_str));
+                                }
+                            }
+                        }
                         let obj_str = self.generer_expression(objet, classe_courante)?;
                         let classe_obj =
-                            inferer_classe_expr(objet, classe_courante, &self.types_vars)?;
+                            analyse_semantique::inferer_classe_expr(objet, classe_courante, &self.env.types_vars)?;
                         let nom_complet = format!("{}_{}", classe_obj, champ);
                         let args = if args_str.is_empty() {
                             format!("&{}", obj_str)
@@ -709,10 +882,10 @@ impl GenerateurC {
                                 .iter()
                                 .map(|a| {
                                     let type_arg =
-                                        self.types_vars.get(a).cloned().unwrap_or_else(|| {
-                                            inferer_type_c(&Expression::Ident(a.clone()))
+                                        self.env.types_vars.get(a).cloned().unwrap_or_else(|| {
+                                            analyse_semantique::inferer_type_cible(&Expression::Ident(a.clone()))
                                         });
-                                    if est_type_primitif(&type_arg) {
+                                    if analyse_semantique::est_type_primitif(&type_arg) {
                                         a.clone()
                                     } else {
                                         format!("&{}", a)
@@ -724,14 +897,17 @@ impl GenerateurC {
                         Ok(format!("{}({})", nom_complet, args))
                     }
                     Expression::Ident(nom) => {
+                        if nom == "dictionnaire" {
+                            return Ok("dict_creer()".to_string());
+                        }
                         let args_ref: Vec<String> = args_str
                             .iter()
                             .map(|a| {
                                 let type_arg =
-                                    self.types_vars.get(a).cloned().unwrap_or_else(|| {
-                                        inferer_type_c(&Expression::Ident(a.clone()))
+                                    self.env.types_vars.get(a).cloned().unwrap_or_else(|| {
+                                        analyse_semantique::inferer_type_cible(&Expression::Ident(a.clone()))
                                     });
-                                if est_type_primitif(&type_arg) {
+                                if analyse_semantique::est_type_primitif(&type_arg) {
                                     a.clone()
                                 } else {
                                     format!("&{}", a)
@@ -740,7 +916,7 @@ impl GenerateurC {
                             .collect();
                         Ok(format!("{}({})", nom, args_ref.join(", ")))
                     }
-                    _ => Err("Appel non supporte".to_string()),
+                    _ => Err(format!("Erreur : appel non supporte : {:?}", appele)),
                 }
             }
             Expression::AppelRange(args) => {
@@ -760,12 +936,12 @@ impl GenerateurC {
             }
             Expression::AccesChamp { objet, champ } => {
                 let obj_str = self.generer_expression(objet, classe_courante)?;
-                let type_obj = self.inferer_type_expr(objet);
+                let type_obj = self.env.inferer_type_expr(objet);
                 if type_obj == "void*" {
                     if let Expression::Ident(nom) = objet.as_ref() {
-                        if let Some(type_) = self.types_params.get(nom) {
+                        if let Some(type_) = self.env.types_params.get(nom) {
                             if matches!(type_, Type::ClasseGenerique) {
-                                if let Some(type_real) = self.types_vars.get(nom) {
+                                if let Some(type_real) = self.env.types_vars.get(nom) {
                                     return Ok(format!(
                                         "(({}.*) {})->{}",
                                         type_real, type_obj, champ
@@ -780,7 +956,7 @@ impl GenerateurC {
                 } else if type_obj.ends_with('*') {
                     Ok(format!("({})->{}", obj_str, champ))
                 } else if let Expression::Ident(nom) = objet.as_ref() {
-                    if let Some(type_) = self.types_params.get(nom) {
+                    if let Some(type_) = self.env.types_params.get(nom) {
                         if matches!(type_, Type::Classe(_)) {
                             return Ok(format!("({})->{}", obj_str, champ));
                         }
@@ -814,7 +990,7 @@ impl GenerateurC {
                 Ok(format!("{{ {} }}", init))
             }
             Expression::TableauTyped(type_elem) => {
-                let type_c = type_vers_c(type_elem);
+                let type_c = analyse_semantique::type_vers_cible(type_elem);
                 Ok(format!("{}[]", type_c))
             }
             Expression::AccesTableau { tableau, index } => {
@@ -826,7 +1002,7 @@ impl GenerateurC {
                 let type_elem = if elements.is_empty() {
                     "int".to_string()
                 } else {
-                    inferer_type_c(&elements[0])
+                    analyse_semantique::inferer_type_cible(&elements[0])
                 };
                 if elements.is_empty() {
                     Ok("((void*)malloc(4 * sizeof(void*)))".to_string())
@@ -849,11 +1025,11 @@ impl GenerateurC {
             Expression::ListeAjoute { liste, valeur } => {
                 let list = self.generer_expression(liste, classe_courante)?;
                 let val = self.generer_expression(valeur, classe_courante)?;
-                let mut type_val = inferer_type_c(valeur);
+                let mut type_val = analyse_semantique::inferer_type_cible(valeur);
                 type_val = type_val.trim_end_matches('*').to_string();
 
                 if let Expression::Ident(nom) = liste.as_ref() {
-                    self.types_listes.insert(nom.clone(), type_val.clone());
+                    self.env.types_listes.insert(nom.clone(), type_val.clone());
                 }
 
                 let func = match type_val.as_str() {
@@ -872,56 +1048,36 @@ impl GenerateurC {
                 let idx = self.generer_expression(index, classe_courante)?;
                 Ok(format!("liste_supprime((void*){}, {})", list, idx))
             }
-            Expression::ListeTaille(liste) => {
-                let list = self.generer_expression(liste, classe_courante)?;
-                Ok(format!("liste_taille({})", list))
+            Expression::Dictionnaire(paires) => {
+                if paires.is_empty() {
+                    Ok("dict_creer()".to_string())
+                } else {
+                    self.temp_count += 1;
+                    let temp_nom = format!("_dict{}", self.temp_count);
+                    self.ligne(&format!("void* {} = dict_creer();", temp_nom));
+                    let val_type = analyse_semantique::inferer_type_cible(&paires[0].1);
+                    for (cle_expr, val_expr) in paires {
+                        let cle = self.generer_expression(cle_expr, classe_courante)?;
+                        let val = self.generer_expression(val_expr, classe_courante)?;
+                        let func = match val_type.as_str() {
+                            "int" => "dict_set_int",
+                            "double" => "dict_set_double",
+                            "char*" => "dict_set_char_ptr",
+                            _ => "dict_set_str",
+                        };
+                        self.ligne(&format!("{}({}, {}, {});", func, temp_nom, cle, val));
+                    }
+                    Ok(temp_nom)
+                }
             }
             Expression::RetourLigne => Ok("\"\\n\"".to_string()),
             Expression::Tabulation => Ok("\"\\t\"".to_string()),
         }
     }
 
-    fn inferer_type_expr(&self, expr: &Expression) -> String {
-        match expr {
-            Expression::Ident(nom) => self
-                .types_vars
-                .get(nom)
-                .cloned()
-                .unwrap_or_else(|| "int".to_string()),
-            Expression::Soi => self
-                .types_vars
-                .get("soi")
-                .cloned()
-                .unwrap_or_else(|| "int".to_string()),
-            _ => inferer_type_c(expr),
-        }
-    }
-
-    fn est_type_classe(&self, type_: &str) -> bool {
-        !type_.is_empty()
-            && type_
-                .chars()
-                .next()
-                .map(|c| c.is_uppercase())
-                .unwrap_or(false)
-    }
-
     fn ligne(&mut self, texte: impl AsRef<str>) {
         let indent_str = "    ".repeat(self.indent);
         writeln!(self.sortie, "{}{}", indent_str, texte.as_ref()).unwrap();
-    }
-
-    fn ligne_debut(&mut self, texte: impl AsRef<str>) {
-        let indent_str = "    ".repeat(self.indent);
-        let ligne = format!("{}{}", indent_str, texte.as_ref());
-        if self.sortie.is_empty() {
-            writeln!(self.sortie, "{}", ligne).unwrap();
-        } else {
-            let pos = self.sortie.find('\n').unwrap_or(0);
-            let avant = &self.sortie[..pos];
-            let apres = &self.sortie[pos..];
-            self.sortie = format!("{}\n{}{}", avant, ligne, apres);
-        }
     }
 
     fn generer_concatenation(
@@ -933,8 +1089,8 @@ impl GenerateurC {
         let g = self.generer_expression(gauche, classe_courante)?;
         let d = self.generer_expression(droite, classe_courante)?;
 
-        let type_g = self.inferer_type(gauche);
-        let type_d = self.inferer_type(droite);
+        let type_g = self.env.inferer_type(gauche);
+        let type_d = self.env.inferer_type(droite);
 
         let (fmt_g, g_val) = match type_g.as_str() {
             "char*" => ("%s".to_string(), g.clone()),
@@ -962,175 +1118,11 @@ impl GenerateurC {
         Ok(temp_nom)
     }
 
-    fn inferer_type(&self, expr: &Expression) -> String {
-        match expr {
-            Expression::LitEntier(_) => "int".to_string(),
-            Expression::LitDecimal(_) => "double".to_string(),
-            Expression::LitTexte(_) => "char*".to_string(),
-            Expression::LitBooleen(_) => "int".to_string(),
-            Expression::Nulle => "void*".to_string(),
-            Expression::Ident(nom) => {
-                if let Some(type_c) = self.types_vars.get(nom) {
-                    type_c.clone()
-                } else {
-                    "int".to_string()
-                }
-            }
-            Expression::AccesChamp { champ, .. } if champ == "nom" => "char*".to_string(),
-            Expression::AccesChamp { .. } => "int".to_string(),
-            Expression::Soi => self
-                .types_vars
-                .get("soi")
-                .cloned()
-                .unwrap_or_else(|| "int".to_string()),
-            Expression::Binaire { op, gauche, droite } => match op {
-                OperateurBinaire::Egal
-                | OperateurBinaire::Different
-                | OperateurBinaire::PlusPetit
-                | OperateurBinaire::PlusGrand
-                | OperateurBinaire::PlusPetitEgal
-                | OperateurBinaire::PlusGrandEgal
-                | OperateurBinaire::Et
-                | OperateurBinaire::Ou => "int".to_string(),
-                OperateurBinaire::Addition => {
-                    let type_g = self.inferer_type(gauche);
-                    let type_d = self.inferer_type(droite);
-                    if type_g == "char*" || type_d == "char*" {
-                        "char*".to_string()
-                    } else if type_g == "double" || type_d == "double" {
-                        "double".to_string()
-                    } else {
-                        "int".to_string()
-                    }
-                }
-                _ => "int".to_string(),
-            },
-            Expression::Unaie { op, .. } => match op {
-                OperateurUnaie::Negation => "int".to_string(),
-                OperateurUnaie::Non => "int".to_string(),
-            },
-            Expression::Nouveau { classe, .. } => classe.clone(),
-            _ => "int".to_string(),
-        }
-    }
 }
 
-fn type_vers_c(type_: &Type) -> String {
-    match type_ {
-        Type::Entier => "int".to_string(),
-        Type::Decimal => "double".to_string(),
-        Type::Texte => "char*".to_string(),
-        Type::Booleen => "int".to_string(),
-        Type::Vide => "void".to_string(),
-        Type::ClasseGenerique => "void*".to_string(),
-        Type::Classe(nom) if nom == "void*" => "void*".to_string(),
-        Type::Classe(nom) => nom.clone(),
-        Type::Tableau(type_elem) => {
-            let elt_type = type_vers_c(type_elem);
-            format!("{}[]", elt_type)
-        }
-        Type::Liste(type_elem) => {
-            let elt_type = type_vers_c(type_elem);
-            format!("{}*", elt_type)
-        }
-    }
-}
-
-fn est_type_primitif(type_: &str) -> bool {
-    matches!(type_, "int" | "double" | "char*" | "void")
-}
-
-fn est_type_classe(type_: &str) -> bool {
-    !type_.is_empty()
-        && type_
-            .chars()
-            .next()
-            .map(|c| c.is_uppercase())
-            .unwrap_or(false)
-}
-
-fn inferer_type_c(expr: &Expression) -> String {
-    match expr {
-        Expression::LitEntier(_) => "int".to_string(),
-        Expression::LitDecimal(_) => "double".to_string(),
-        Expression::LitTexte(_) => "char*".to_string(),
-        Expression::LitBooleen(_) => "int".to_string(),
-        Expression::Nulle => "void*".to_string(),
-        Expression::Ident(_) => "int".to_string(),
-        Expression::Binaire { op, gauche, droite } => match op {
-            OperateurBinaire::Egal
-            | OperateurBinaire::Different
-            | OperateurBinaire::PlusPetit
-            | OperateurBinaire::PlusGrand
-            | OperateurBinaire::PlusPetitEgal
-            | OperateurBinaire::PlusGrandEgal
-            | OperateurBinaire::Et
-            | OperateurBinaire::Ou => "int".to_string(),
-            OperateurBinaire::Addition => {
-                let type_g = inferer_type_c(gauche);
-                let type_d = inferer_type_c(droite);
-                if type_g == "char*" || type_d == "char*" {
-                    "char*".to_string()
-                } else if type_g == "double" || type_d == "double" {
-                    "double".to_string()
-                } else {
-                    "int".to_string()
-                }
-            }
-            _ => "int".to_string(),
-        },
-        Expression::Unaie { op, .. } => match op {
-            OperateurUnaie::Negation => "int".to_string(),
-            OperateurUnaie::Non => "int".to_string(),
-        },
-        Expression::Nouveau { classe, .. } => classe.clone(),
-        Expression::ListeTaille(_) => "int".to_string(),
-        Expression::Tableau(elements) => {
-            let type_elem = elements
-                .first()
-                .map(|e| inferer_type_c(e))
-                .unwrap_or_else(|| "int".to_string());
-            format!("{}[]", type_elem)
-        }
-        Expression::TableauTyped(type_elem) => type_vers_c(type_elem),
-        Expression::Liste(elements) => {
-            let type_elem = elements
-                .first()
-                .map(|e| inferer_type_c(e))
-                .unwrap_or_else(|| "int".to_string());
-            format!("{}*", type_elem)
-        }
-        Expression::ListeTaille(_) => "int".to_string(),
-        _ => "int".to_string(),
-    }
-}
-
-fn inferer_classe_expr(
-    expr: &Expression,
-    classe_courante: Option<&Classe>,
-    types_vars: &HashMap<String, String>,
-) -> Result<String, String> {
-    match expr {
-        Expression::Ident(nom) => {
-            if let Some(type_c) = types_vars.get(nom) {
-                if type_c == "void*" {
-                    Ok("void*".to_string())
-                } else {
-                    let type_c = type_c.trim_end_matches('*');
-                    Ok(type_c.to_string())
-                }
-            } else {
-                Err(format!("Variable '{}' inconnue", nom))
-            }
-        }
-        Expression::Soi => {
-            if let Some(c) = classe_courante {
-                Ok(c.nom.clone())
-            } else {
-                Err("soi utilise hors classe".to_string())
-            }
-        }
-        _ => Err("Impossible de determiner la classe".to_string()),
+impl Generateur for GenerateurC {
+    fn generer(&mut self, programme: &Programme) -> Result<String, String> {
+        GenerateurC::generer(self, programme)
     }
 }
 
@@ -1194,5 +1186,35 @@ mod tests {
         let source = "fonc ajouter(a: (entier), b: (entier)) -> (entier):\n    retour a + b\n";
         let code_c = compiler_source(source);
         assert!(code_c.contains("int ajouter(int a, int b)"));
+    }
+
+    #[test]
+    fn test_generer_dictionnaire() {
+        let source = "fonc principal():\n    var d = {\"un\": 1, \"deux\": 2}\n    d.cle(\"un\") = 42\n    affiche(d.cle(\"un\"))\n    affiche(d.valeur())\n";
+        let code_c = compiler_source(source);
+        assert!(code_c.contains("dict_creer()"));
+        assert!(code_c.contains("dict_set_int(d, \"un\", 1)"));
+        assert!(code_c.contains("dict_get_int(d, \"un\")"));
+        assert!(code_c.contains("dict_valeurs_int(d)"));
+    }
+
+    #[test]
+    fn test_generer_liste_typée() {
+        let source = "fonc principal():\n    var l = liste()\n    ajoute(l, 1)\n    pour x dans l:\n        affiche(x)\n";
+        let code_c = compiler_source(source);
+        assert!(code_c.contains("liste_ajoute_int"));
+        assert!(code_c.contains("liste_get_int"));
+    }
+
+    #[test]
+    fn test_appel_non_supporte_message_contextuel() {
+        let source = "fonc principal():\n    var x = soi(1)\n";
+        let mut lexer = AnalyseurLexical::nouveau(source);
+        let jetons = lexer.analyser().unwrap();
+        let mut parser = AnalyseurSyntaxique::nouveau(jetons);
+        let programme = parser.analyser().unwrap();
+        let mut generateur = GenerateurC::nouveau();
+        let err = generateur.generer(&programme).unwrap_err();
+        assert!(err.contains("appel non supporte"), "message: {}", err);
     }
 }

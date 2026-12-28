@@ -15,18 +15,25 @@ impl AnalyseurSyntaxique {
     }
 
     pub fn analyser(&mut self) -> Result<Programme, String> {
+        let mut imports = Vec::new();
         let mut classes = Vec::new();
         let mut fonctions = Vec::new();
 
         while !self.est_fin() {
             match self.jeton_courant().type_ {
+                TypeJeton::Import => imports.push(self.parser_import()?),
+                TypeJeton::Dans => imports.push(self.parser_import_selectif()?),
                 TypeJeton::Classe => classes.push(self.parser_classe()?),
                 TypeJeton::Fonc => fonctions.push(self.parser_fonction()?),
-                _ => return Err(self.erreur_attendu("classe ou fonc")),
+                _ => return Err(self.erreur_attendu("classe, fonc, import ou dans")),
             }
         }
 
-        Ok(Programme { classes, fonctions })
+        Ok(Programme {
+            imports,
+            classes,
+            fonctions,
+        })
     }
 
     fn parser_classe(&mut self) -> Result<Classe, String> {
@@ -194,6 +201,15 @@ impl AnalyseurSyntaxique {
                 self.consommer(TypeJeton::ParentheseFermante)?;
                 Ok(Type::Liste(Box::new(type_elem)))
             }
+            TypeJeton::Dictionnaire => {
+                self.avancer();
+                self.consommer(TypeJeton::ParentheseOuvrante)?;
+                let type_cle = self.parser_type()?;
+                self.consommer(TypeJeton::Virgule)?;
+                let type_valeur = self.parser_type()?;
+                self.consommer(TypeJeton::ParentheseFermante)?;
+                Ok(Type::Dictionnaire(Box::new(type_cle), Box::new(type_valeur)))
+            }
             _ => Err(self.erreur_attendu("type")),
         }
     }
@@ -350,6 +366,76 @@ impl AnalyseurSyntaxique {
         self.consommer(TypeJeton::ParentheseFermante)?;
 
         Ok(Instruction::Affiche(expr))
+    }
+
+    fn parser_import(&mut self) -> Result<Import, String> {
+        self.consommer(TypeJeton::Import)?;
+        let module = self.parser_chemin_module()?;
+        Ok(Import {
+            module,
+            symboles: Vec::new(),
+        })
+    }
+
+    fn parser_import_selectif(&mut self) -> Result<Import, String> {
+        self.consommer(TypeJeton::Dans)?;
+        let module = self.parser_chemin_module()?;
+        self.consommer(TypeJeton::Import)?;
+        let symboles = self.parser_liste_symboles()?;
+        Ok(Import { module, symboles })
+    }
+
+    fn parser_chemin_module(&mut self) -> Result<String, String> {
+        self.consommer(TypeJeton::ParentheseOuvrante)?;
+        let mut chemin = String::new();
+
+        while self.jeton_courant().type_ != TypeJeton::ParentheseFermante && !self.est_fin() {
+            match &self.jeton_courant().type_ {
+                TypeJeton::Ident(s) => chemin.push_str(s),
+                TypeJeton::Point => chemin.push('.'),
+                TypeJeton::Divise => chemin.push('/'),
+                TypeJeton::Moins => chemin.push('-'),
+                _ => {
+                    return Err(self.erreur_attendu(
+                        "chemin de module (identifiants, points, slash)",
+                    ))
+                }
+            }
+            self.avancer();
+        }
+
+        self.consommer(TypeJeton::ParentheseFermante)?;
+
+        if chemin.is_empty() {
+            return Err("Erreur : chemin de module vide".to_string());
+        }
+
+        Ok(chemin)
+    }
+
+    fn parser_liste_symboles(&mut self) -> Result<Vec<String>, String> {
+        self.consommer(TypeJeton::ParentheseOuvrante)?;
+        let mut symboles = Vec::new();
+
+        if self.jeton_courant().type_ != TypeJeton::ParentheseFermante {
+            loop {
+                let nom = self.consommer_ident()?;
+                symboles.push(nom);
+                if self.jeton_courant().type_ == TypeJeton::Virgule {
+                    self.avancer();
+                } else {
+                    break;
+                }
+            }
+        }
+
+        self.consommer(TypeJeton::ParentheseFermante)?;
+
+        if symboles.is_empty() {
+            return Err("Erreur : aucun symbole importe".to_string());
+        }
+
+        Ok(symboles)
     }
 
     fn parser_declaration_var(&mut self) -> Result<Instruction, String> {
@@ -711,17 +797,41 @@ impl AnalyseurSyntaxique {
                 self.consommer(TypeJeton::ParentheseFermante)?;
                 Ok(Expression::TableauTyped(Box::new(type_elem)))
             }
-            TypeJeton::Liste | TypeJeton::Ajoute | TypeJeton::Taille | TypeJeton::Supprime => {
+            TypeJeton::Dictionnaire
+            | TypeJeton::Liste
+            | TypeJeton::Ajoute
+            | TypeJeton::Taille
+            | TypeJeton::Supprime => {
                 let nom = match self.jeton_courant().type_ {
                     TypeJeton::Liste => "liste",
                     TypeJeton::Ajoute => "ajoute",
                     TypeJeton::Taille => "taille",
                     TypeJeton::Supprime => "supprime",
+                    TypeJeton::Dictionnaire => "dictionnaire",
                     _ => "",
                 }
                 .to_string();
                 self.avancer();
                 self.parser_suite_ident(Expression::Ident(nom))
+            }
+            TypeJeton::AccoladeOuvrante => {
+                self.avancer();
+                let mut paires = Vec::new();
+                if self.jeton_courant().type_ != TypeJeton::AccoladeFermante {
+                    loop {
+                        let cle = self.parser_expression()?;
+                        self.consommer(TypeJeton::DeuxPoints)?;
+                        let valeur = self.parser_expression()?;
+                        paires.push((cle, valeur));
+                        if self.jeton_courant().type_ == TypeJeton::Virgule {
+                            self.avancer();
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                self.consommer(TypeJeton::AccoladeFermante)?;
+                Ok(Expression::Dictionnaire(paires))
             }
             _ => Err(self.erreur_attendu("expression")),
         }
@@ -880,12 +990,17 @@ impl AnalyseurSyntaxique {
                 self.avancer();
                 Ok(nom)
             }
-            TypeJeton::Liste | TypeJeton::Taille | TypeJeton::Ajoute | TypeJeton::Supprime => {
+            TypeJeton::Dictionnaire
+            | TypeJeton::Liste
+            | TypeJeton::Taille
+            | TypeJeton::Ajoute
+            | TypeJeton::Supprime => {
                 let nom = match self.jeton_courant().type_ {
                     TypeJeton::Liste => "liste",
                     TypeJeton::Taille => "taille",
                     TypeJeton::Ajoute => "ajoute",
                     TypeJeton::Supprime => "supprime",
+                    TypeJeton::Dictionnaire => "dictionnaire",
                     _ => "",
                 }
                 .to_string();
@@ -993,5 +1108,55 @@ mod tests {
         let programme = parser_source(source);
         assert_eq!(programme.fonctions.len(), 1);
         assert_eq!(programme.fonctions[0].parametres.len(), 2);
+    }
+
+    #[test]
+    fn test_import_simple() {
+        let source = "import (dos/mon_module)\nfonc principal():\n    affiche(1)\n";
+        let programme = parser_source(source);
+        assert_eq!(programme.imports.len(), 1);
+        assert_eq!(programme.imports[0].module, "dos/mon_module");
+        assert!(programme.imports[0].symboles.is_empty());
+    }
+
+    #[test]
+    fn test_import_selectif() {
+        let source = "dans (mon_module) import (ClasseA, fonc_a)\n";
+        let programme = parser_source(source);
+        assert_eq!(programme.imports.len(), 1);
+        assert_eq!(programme.imports[0].module, "mon_module");
+        assert_eq!(programme.imports[0].symboles, vec!["ClasseA", "fonc_a"]);
+    }
+
+    #[test]
+    fn test_import_selectif_vide_erreur() {
+        let mut lexer = AnalyseurLexical::nouveau("dans (mon_module) import ()\n");
+        let jetons = lexer.analyser().unwrap();
+        let mut parser = AnalyseurSyntaxique::nouveau(jetons);
+        assert!(parser.analyser().is_err());
+    }
+
+    #[test]
+    fn test_dictionnaire_litteral_et_acces() {
+        let source = "fonc principal():\n    var d = {\"un\": 1, \"deux\": 2}\n    affiche(d.cle(\"un\"))\n    d.cle(\"un\") = 3\n    affiche(d.valeur())\n";
+        let programme = parser_source(source);
+        match &programme.fonctions[0].corps[0] {
+            Instruction::Var { valeur: Expression::Dictionnaire(paires), .. } => {
+                assert_eq!(paires.len(), 2);
+            }
+            autre => panic!("attendu un dictionnaire, trouve {:?}", autre),
+        }
+        assert_eq!(programme.fonctions[0].corps.len(), 4);
+    }
+
+    #[test]
+    fn test_liste_typage_et_iteration() {
+        let source = "fonc principal():\n    var l = liste()\n    ajoute(l, 1)\n    pour x dans l:\n        affiche(x)\n";
+        let programme = parser_source(source);
+        assert_eq!(programme.fonctions[0].corps.len(), 3);
+        assert!(matches!(
+            programme.fonctions[0].corps[2],
+            Instruction::PourIn { ref var, .. } if var == "x"
+        ));
     }
 }

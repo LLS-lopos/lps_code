@@ -1,0 +1,7 @@
+fonc principal():
+    var d = dictionnaire()
+    d.cle("x") = 42
+    var e = dictionnaire()
+    e.cle("y") = "bonjour"
+    affiche(d.cle("x"))
+    affiche(e.cle("y"))

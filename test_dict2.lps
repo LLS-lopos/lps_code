@@ -1,0 +1,7 @@
+fonc principal():
+    var d: (dictionnaire(texte, entier)) = {}
+    d.cle("a") = 1
+    d.cle("b") = 2
+    d.cle("a") = 3
+    affiche(d.cle("a"))
+    affiche(d.cle("b"))

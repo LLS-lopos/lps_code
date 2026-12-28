@@ -11,6 +11,8 @@ fonc principal():
     	affiche(compte)
     	
     affiche("gg")
+    compte = test(5, 5)
+    affiche(compte)
 
 fonc test(val1: (entier), val2: (entier)) -> (entier):
     retour val1 + val2

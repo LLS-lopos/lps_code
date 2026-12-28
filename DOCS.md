@@ -19,9 +19,11 @@ Destinée aux programmeurs qui utilisent le langage.
 | **Fonctions** | Déclaration, paramètres, retours, récursion |
 | **Classes et objets** | Définition de classes, champs, méthodes, `soi`, instanciation |
 | **Tableaux** | Déclaration, accès aux éléments, types génériques `tableau(type)` |
+| **Listes** | Création, ajout, suppression, itération |
+| **Dictionnaires** | Littéraux `{}`, accès `.cle()`, `.valeur()`, types, itération sur valeurs |
 | **Entrées/Sorties** | `affiche()`, `saisie()`, `saisie_nombre()` |
 | **Exemples commentés** | Programmes complets avec explications ligne par ligne |
-| **Erreurs courantes** | Messages d'erreur常见, causes et solutions |
+| **Erreurs courantes** | Messages d'erreur fréquents, causes et solutions |
 | **FAQ** | Questions fréquentes des utilisateurs |
 
 ---
@@ -204,6 +206,12 @@ class CodeExample(models.Model):
 - `lopos --init <nom-projet>` — Initialise un nouveau projet (dossier, `.lps`, Makefile)
 - `lopos --aide` — Affiche l'aide
 - `lopos --version` — Affiche la version
+
+### Comportements réels à documenter (limites actuelles)
+- **Imports** : `import (module)` et `dans (module) import (sym1, sym2)` ; résolution relative au fichier source, modules déjà vus ignorés (cycles tolérés), fusion plate sans détection de collision, classes et fonctions uniquement.
+- **Dictionnaires** : clés textuelles ; type de valeur inféré de la première paire (`int` par défaut si vide) et suivi par variable ; `.cle("k")` lit/écrit, `.valeur()` retourne une liste typée.
+- **Erreurs** : ligne/colonne côté parseur, messages textuels côté générateur C et résolution d'imports.
+- **Tests** : `cargo test` couvre le pipeline, imports, dictionnaires, listes et `--init` ; voir `PLAN.md` pour la roadmap.
 
 ### Phase 2 : Documentation langage
 - [ ] Introduction
