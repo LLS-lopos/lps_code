@@ -1,10 +1,11 @@
 # Plan d'amélioration Lopos
 
-## Constat (2026-05-28)
-- Pipeline fonctionnel (lexer/parser/AST/générateur C), `cargo test` OK (21 tests au départ, 33 après P3).
-- Gros WIP non commité: imports de modules, dictionnaires, `--init`/`--version`, mises à jour docs.
-- Artefacts générés présents dans l'arbre de travail (`*.c`, binaires de démo/tests) et `.gitignore` trop large (`/**.*c`, `/**.*lps`) qui masque des sources.
-- Décision produit : conserver le générateur C **et** ajouter un backend ASM x86-64, sélectionnables via `--compile-c` / `--compile-asm` (`--compile-c` par défaut). La roadmap produit non traitée reste en dernier.
+## Constat (2026-12-29)
+- Pipeline fonctionnel : lexer, parseur, AST, analyse sémantique, imports, générateurs C et ASM.
+- Backend ASM x86-64 disponible pour Linux, macOS et Windows, avec cible explicite via `--cible`.
+- `cargo test` est vert avec 63 tests ; 17 exemples sont vérifiés en parité C/ASM.
+- Le dépôt contient un commit de stabilisation : `e7ddd3c`.
+- Prochaine priorité : valider les exemples et le backend ASM sur de vraies machines macOS/Windows, puis sécuriser les contrôles sémantiques avant la version 0.2.0.
 
 ## Priorités
 
@@ -30,7 +31,7 @@
 
 ### Vérification P1–P4
 - [x] `cargo build --release` sans warning, `cargo test` (33 tests).
-- [x] Compilation/execution des exemples `.lps` (demo, t1, RPG, dictionnaires).
+- [x] Compilation/exécution des programmes `.lps` de démonstration et des tests de dictionnaires.
 
 ### P5 — Double backend C + ASM (terminal, sans supprimer le C)
 
@@ -69,18 +70,40 @@ Les deux items ASM sont clos via P5.
   - Articulé avec la syntaxe actuelle `import (module)` / `dans (module) import (sym1, sym2)` : lexer (`Dans`, `Importer`, `Tout`), parseur (AST `Import`), `resoudre_imports` avec cache canonique et déduplication, tests lexer/parseur/résolution/compilation C+ASM, doc mise à jour.
 - [x] Vérification P6 : `cargo build --release`, `cargo test` vert, parité C/ASM sur imports avec espaces, sous-dossiers et symboles sélectifs.
 
-### P7
+## Priorités suivantes
+
+### P13 — Validation du projet et des plateformes
+
+- [x] Compiler les 17 exemples de `exemples/` avec le backend C.
+- [x] Compiler les 17 exemples de `exemples/` avec le backend ASM Linux.
+- [x] Comparer les sorties et les codes de retour C/ASM des exemples.
+- [x] Ajouter un test différentiel automatisé dédié aux appels C/ASM et compiler tous les fichiers de `exemples/`.
+- [ ] Tester l'exécution ASM sur une vraie machine macOS x86-64.
+- [ ] Tester l'exécution ASM sur Windows x86-64 avec `kernel32`.
+- [x] Ajouter une matrice CI Linux/macOS/Windows dans `.github/workflows/ci.yml`.
+- [x] Documenter les prérequis exacts par plateforme (`gcc`, `clang`, `as`, `ld`, `lld-link`, MinGW).
+
+### P14 — Contrôles sémantiques prioritaires
+
+- [x] Vérifier l'arité des appels de fonctions et de méthodes dans l'analyse sémantique commune aux backends.
+- [x] Vérifier les types des arguments, y compris les paramètres de classes et les listes.
+- [x] Vérifier que le type déclaré d'une fonction correspond aux instructions `retour`.
+- [ ] Produire des erreurs avec ligne et colonne cohérentes pour les erreurs lexicales, syntaxiques et sémantiques.
+- [x] Ajouter des tests de régression pour les appels invalides et les retours incompatibles.
+
+### P15 — Compléter le backend ASM
+
+- [x] Dépasser la limite de 6 arguments avec passage des arguments supplémentaires sur la pile selon l'ABI interne x86-64.
+- [x] Exposer `argc`/`argv` dans `principal(argc: (entier), argv: (tableau(texte)))`.
+- [x] Ajouter des tests de génération et d'exécution pour les appels longs et `argc`/`argv`.
+- [x] Préserver l'alignement de pile et les registres nécessaires dans les appels ASM et les wrappers de runtime.
+
+### P16 — Évolutions du langage
+
 - [ ] Composition de classes.
-### P8
-- [ ] Meilleure gestion des erreurs (ligne/colonne cohérentes partout).
-### P9
-- [ ] Chaînes dynamiques (heap).
-### P10
-- [ ] Types/génériques plus robustes.
-### P11
-- [ ] Type `classeur` (DOD).
-- [x] Backend ASM / option `-asm` (couvert par P5).
-- [x] Choix du code généré `lopos -c -asm fichier.lps` (couvert par P5).
+- [ ] Chaînes dynamiques et gestion mémoire documentée.
+- [ ] Types et génériques plus robustes.
+- [ ] Évaluer le type `classeur` (DOD) après stabilisation du typage.
 
 ### P12 — Arguments de fonction : consolidation et extensions
 
@@ -98,11 +121,20 @@ Les deux items ASM sont clos via P5.
 - [x] `EnvironnementTypes` : `construire_env` vide les locaux avant chaque fonction/méthode ; `generateur_c` sauvegarde/restaure `types_vars`, `types_params`, `types_listes`, `types_dicts` autour de chaque fonction (plus de collision `->` / `.`).
 
 **Extensions possibles (après corrections)**
-- [ ] Lever la limite de 6 arguments en ASM (passage des arguments supplémentaires sur la pile selon SysV AMD64).
-- [ ] Vérification d'arité et de types des appels commune aux deux backends (dans `analyse_semantique`).
+- [x] Lever la limite de 6 arguments en ASM (passage des arguments supplémentaires sur la pile selon l'ABI interne x86-64).
+- [x] Vérification d'arité et de types des appels commune aux deux backends (dans `analyse_semantique`).
 - [ ] Arguments par défaut / arguments nommés / fonctions variadiques.
-- [ ] Exposer `argc`/`argv` à `principal()`.
+- [x] Exposer `argc`/`argv` à `principal(argc, argv)`.
 
 **Vérification**
-- [x] `cargo build --release`, `cargo test` (59 tests), parité C/ASM sur tous les fichiers exécutables de `exemples/` (17 programmes) et sur les fichiers de test du dépôt.
+- [x] `cargo build --release`, `cargo test` (63 tests), parité C/ASM sur tous les fichiers exécutables de `exemples/` (17 programmes) et sur les fichiers de test du dépôt.
 - [x] Backend ASM x86-64 multi-plateforme : runtime Linux/macOS/Windows, option `--cible`, génération d'objets Mach-O/COFF en compilation croisée et Makefile `ASM_CIBLE`.
+
+### P17 — Préparer la version 0.2.0
+
+- [ ] Valider complètement P13 et P14 (les exécutions réelles macOS/Windows et la cohérence ligne/colonne restent à faire).
+- [x] Mettre à jour la version dans `Cargo.toml` vers `0.2.0` et vérifier `lopos --version`.
+- [x] Ajouter `CHANGELOG.md` avec les changements depuis 0.1.x.
+- [x] Documenter l'installation Linux, macOS, Windows et Git Bash dans `README.md`.
+- [x] Vérifier la compilation release, les 63 tests et la création du paquet avec `cargo package --allow-dirty --no-verify`.
+- [ ] Créer la release Git finale après validation P13/P14.

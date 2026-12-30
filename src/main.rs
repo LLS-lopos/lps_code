@@ -165,6 +165,8 @@ fn compiler(fichier: &str, backend: Backend, executer: bool, cible: Plateforme) 
         .unwrap_or_else(|| ".".to_string());
     let mut modules_resolus = HashSet::new();
     resoudre_imports(&mut programme, &dossier, &mut modules_resolus)?;
+    let mut environnement = analyse_semantique::EnvironnementTypes::nouveau();
+    environnement.valider_programme(&programme)?;
 
     let mut generateur: Box<dyn Generateur> = match backend {
         Backend::C => Box::new(GenerateurC::nouveau()),
@@ -315,20 +317,48 @@ fn assembler_asm(
             Ok(())
         }
         (Plateforme::Windows, Plateforme::Windows) => {
-            // On n'utilise pas le CRT : l'entree Lopos est directement `main`.
-            // lld-link comprend la section .drectve qui declare kernel32.lib.
-            executer_outil("clang", &["-c", fichier_s, "-o", fichier_o], "d'assemblage ASM (Windows)")?;
+            // Le CRT Windows appelle `main(argc, argv)`. Le runtime Lopos
+            // retransmet ensuite ces deux arguments à `principal`.
             executer_outil(
-                "lld-link",
-                &[
-                    "/subsystem:console",
-                    "/machine:x64",
-                    "/entry:main",
-                    &format!("/out:{}", fichier_exec),
-                    fichier_o,
-                ],
-                "d'edition de liens ASM (Windows)",
-            )
+                "clang",
+                &["-c", fichier_s, "-o", fichier_o],
+                "d'assemblage ASM (Windows)",
+            )?;
+            let sortie_clang = Command::new("clang")
+                .args([fichier_o, "-o", fichier_exec])
+                .output();
+            if sortie_clang
+                .as_ref()
+                .map(|sortie| sortie.status.success())
+                .unwrap_or(false)
+            {
+                Ok(())
+            } else {
+                // MinGW fournit libkernel32.a et son CRT, mais pas kernel32.lib.
+                let sortie_gcc = Command::new("gcc")
+                    .args([fichier_o, "-o", fichier_exec])
+                    .output()
+                    .map_err(|e| {
+                        format!(
+                            "Erreur : ni clang ni gcc MinGW ne sont accessibles: {}",
+                            e
+                        )
+                    })?;
+                if sortie_gcc.status.success() {
+                    Ok(())
+                } else {
+                    let erreur_clang = match &sortie_clang {
+                        Ok(sortie) => String::from_utf8_lossy(&sortie.stderr).to_string(),
+                        Err(erreur) => erreur.to_string(),
+                    };
+                    Err(format!(
+                        "Erreur d'edition de liens ASM (Windows). clang: {}\
+                         \nFallback MinGW gcc: {}",
+                        erreur_clang,
+                        String::from_utf8_lossy(&sortie_gcc.stderr)
+                    ))
+                }
+            }
         }
         (Plateforme::Windows, _) => {
             executer_outil(
@@ -1001,6 +1031,27 @@ fonc principal():
             "",
             true,
         );
+    }
+
+    #[test]
+    fn test_differentiel_c_asm_plus_de_six_arguments() {
+        let source = r#"
+fonc somme(a: (entier), b: (entier), c: (entier), d: (entier), e: (entier), f: (entier), g: (entier)) -> (entier):
+    retour a + b + c + d + e + f + g
+
+fonc principal():
+    affiche(somme(1, 2, 3, 4, 5, 6, 7))
+"#;
+        verifier_parite(source, "plus_de_six_arguments", "", false);
+    }
+
+    #[test]
+    fn test_differentiel_c_asm_argc_argv() {
+        let source = r#"
+fonc principal(argc: (entier), argv: (tableau(texte))):
+    affiche(argc)
+"#;
+        verifier_parite(source, "argc_argv", "arg1\n", false);
     }
 
     #[test]

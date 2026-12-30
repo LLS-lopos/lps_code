@@ -372,18 +372,25 @@ impl GenerateurC {
         for fonction in &programme.fonctions {
             let type_retour_c = analyse_semantique::type_vers_cible(&fonction.type_retour);
             let mut params = String::new();
-            for (i, (nom, type_)) in fonction.parametres.iter().enumerate() {
-                if i > 0 {
-                    params.push_str(", ");
-                }
-                let type_c = analyse_semantique::type_vers_cible(type_);
-                if type_c == "void" || type_c == "void*" {
-                    params.push_str(&format!("void* {}", nom));
-                } else if analyse_semantique::est_type_primitif(&type_c) {
-                    params.push_str(&format!("{} {}", type_c, nom));
-                } else {
-                    let type_non_pointeur = type_c.trim_end_matches('*');
-                    params.push_str(&format!("{}* {}", type_non_pointeur, nom));
+            if fonction.nom == "principal" && fonction.parametres.len() == 2 {
+                params.push_str(&format!(
+                    "int {}, char** {}",
+                    fonction.parametres[0].0, fonction.parametres[1].0
+                ));
+            } else {
+                for (i, (nom, type_)) in fonction.parametres.iter().enumerate() {
+                    if i > 0 {
+                        params.push_str(", ");
+                    }
+                    let type_c = analyse_semantique::type_vers_cible(type_);
+                    if type_c == "void" || type_c == "void*" {
+                        params.push_str(&format!("void* {}", nom));
+                    } else if analyse_semantique::est_type_primitif(&type_c) {
+                        params.push_str(&format!("{} {}", type_c, nom));
+                    } else {
+                        let type_non_pointeur = type_c.trim_end_matches('*');
+                        params.push_str(&format!("{}* {}", type_non_pointeur, nom));
+                    }
                 }
             }
             self.ligne(&format!(
@@ -577,18 +584,25 @@ impl GenerateurC {
     fn generer_fonction(&mut self, fonction: &Fonction, nom_c: &str) -> Result<(), String> {
         let type_retour_c = analyse_semantique::type_vers_cible(&fonction.type_retour);
         let mut params = String::new();
-        for (i, (nom, type_)) in fonction.parametres.iter().enumerate() {
-            if i > 0 {
-                params.push_str(", ");
-            }
-            let type_c = analyse_semantique::type_vers_cible(type_);
-            if type_c == "void" || type_c == "void*" {
-                params.push_str(&format!("void* {}", nom));
-            } else if analyse_semantique::est_type_primitif(&type_c) {
-                params.push_str(&format!("{} {}", type_c, nom));
-            } else {
-                let type_non_pointeur = type_c.trim_end_matches('*');
-                params.push_str(&format!("{}* {}", type_non_pointeur, nom));
+        if nom_c == "main" && fonction.parametres.len() == 2 {
+            params.push_str(&format!(
+                "int {}, char** {}",
+                fonction.parametres[0].0, fonction.parametres[1].0
+            ));
+        } else {
+            for (i, (nom, type_)) in fonction.parametres.iter().enumerate() {
+                if i > 0 {
+                    params.push_str(", ");
+                }
+                let type_c = analyse_semantique::type_vers_cible(type_);
+                if type_c == "void" || type_c == "void*" {
+                    params.push_str(&format!("void* {}", nom));
+                } else if analyse_semantique::est_type_primitif(&type_c) {
+                    params.push_str(&format!("{} {}", type_c, nom));
+                } else {
+                    let type_non_pointeur = type_c.trim_end_matches('*');
+                    params.push_str(&format!("{}* {}", type_non_pointeur, nom));
+                }
             }
         }
 

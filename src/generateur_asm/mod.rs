@@ -228,9 +228,6 @@ impl GenerateurAsm {
             params.push(("soi".to_string(), c.nom.clone()));
         }
         for (p, t) in parametres {
-            if params.len() >= REGISTRES_ARG.len() {
-                return Err(format!("Trop de parametres pour '{}' (max 6)", nom));
-            }
             self.reserver_slot(p);
             let tc = analyse_semantique::type_vers_cible(t);
             self.env.types_vars.insert(p.clone(), tc);
@@ -250,7 +247,15 @@ impl GenerateurAsm {
         }
         for (i, (p, _)) in params.iter().enumerate() {
             let offset = self.offsets[p];
-            self.ligne(&format!("    mov [rbp-{}], {}", offset, REGISTRES_ARG[i]));
+            if i < REGISTRES_ARG.len() {
+                self.ligne(&format!("    mov [rbp-{}], {}", offset, REGISTRES_ARG[i]));
+            } else {
+                let offset_appel = 16 + (i - REGISTRES_ARG.len()) * 8;
+                self.ligne(&format!(
+                    "    mov rax, [rbp+{}]\n    mov [rbp-{}], rax",
+                    offset_appel, offset
+                ));
+            }
         }
         for inst in corps {
             self.generer_instruction(inst)?;
@@ -278,10 +283,6 @@ impl GenerateurAsm {
         let Expression::Appel { appele, arguments } = expr else {
             return Err("Appel non supporte".to_string());
         };
-        if arguments.len() > REGISTRES_ARG.len() {
-            return Err("Trop d'arguments dans un appel (max 6)".to_string());
-        }
-
         if let Some((nom_dict, cle)) = self.env.dict_cle_appel(expr) {
             let offset = self.offset_de(&nom_dict)?;
             self.ligne(&format!("    mov rax, [rbp-{}]", offset));
@@ -375,10 +376,32 @@ impl GenerateurAsm {
             self.evaluer(arg)?;
             self.push_reg("rax");
         }
+        let arguments_pile = args.len().saturating_sub(REGISTRES_ARG.len());
+        let alignement = arguments_pile % 2;
+        if arguments_pile > 0 {
+            self.ligne(&format!(
+                "    sub rsp, {}",
+                (arguments_pile + alignement) * 8
+            ));
+        }
         for i in (0..args.len()).rev() {
-            self.pop_reg(REGISTRES_ARG[i]);
+            if i < REGISTRES_ARG.len() {
+                self.pop_reg(REGISTRES_ARG[i]);
+            } else {
+                let offset = (i - REGISTRES_ARG.len()) * 8;
+                self.ligne(&format!(
+                    "    mov rax, [r12]\n    add r12, 8\n    mov [rsp+{}], rax",
+                    offset
+                ));
+            }
         }
         self.ligne(&format!("    call {}", nom_fonction));
+        if arguments_pile > 0 {
+            self.ligne(&format!(
+                "    add rsp, {}",
+                (arguments_pile + alignement) * 8
+            ));
+        }
         Ok(())
     }
 
@@ -1134,14 +1157,14 @@ mod tests {
     }
 
     #[test]
-    fn test_erreur_trop_de_parametres() {
+    fn test_parametres_supplementaires_sur_la_pile() {
         let source = "fonc f(a: (entier), b: (entier), c: (entier), d: (entier), e: (entier), f: (entier), g: (entier)):\n    affiche(a)\n";
         let mut lexer = AnalyseurLexical::nouveau(source);
         let jetons = lexer.analyser().unwrap();
         let mut parser = AnalyseurSyntaxique::nouveau(jetons);
         let programme = parser.analyser().unwrap();
         let mut generateur = GenerateurAsm::nouveau();
-        let err = generateur.generer(&programme).unwrap_err();
-        assert!(err.contains("Trop de parametres"), "message: {}", err);
+        let code = generateur.generer(&programme).unwrap();
+        assert!(code.contains("mov rax, [rbp+16]"));
     }
 }

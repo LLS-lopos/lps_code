@@ -33,6 +33,19 @@ Lopos/lps_code/
 - **GCC ou Clang** (backend C, défaut)
 - **as/ld ou Clang** pour le backend ASM x86-64 (Linux, macOS ou Windows)
 
+Prérequis par plateforme :
+
+| Plateforme | Backend C | Backend ASM |
+|------------|-----------|-------------|
+| Linux | `gcc` | `as`, `ld` |
+| macOS | `clang` (ou `gcc`) | `clang`, `ld` |
+| Windows MSVC | `clang`, `lld-link` et `kernel32.lib` | `clang`, `lld-link` |
+| Windows MinGW/Git Bash | `gcc` et `clang` | `clang`, `gcc` et `libkernel32.a` |
+
+Sur Windows MinGW, `lld-link` peut échouer si `kernel32.lib` n'est pas
+installé. Lopos utilise alors automatiquement le fallback `gcc -nostdlib`
+avec `-lkernel32`.
+
 ```bash
 rustc --version
 gcc --version
@@ -287,7 +300,7 @@ lopos -e mon_programme.lps
 lopos --compile-asm -e mon_programme.lps
 ```
 
-**Backend ASM x86-64 :** Linux, macOS et Windows sont pris en charge. Le runtime utilise les syscalls Linux, `libSystem` sur macOS et `kernel32` (`ReadFile`/`WriteFile`/`ExitProcess`) sur Windows. Le code assembleur est généré pour l'OS hôte par défaut ; une cible explicite peut être demandée avec `--cible linux|macos|windows` (l'assemblage croisé produit un fichier objet, l'édition de liens finale doit alors être faite avec les outils de la cible). Il n'y a pas de FFI Lopos externe. Les limites restantes sont au plus 6 paramètres/arguments par fonction, pas de `modulo` sur `decimal`, et l'affichage d'un pointeur brut (liste/dictionnaire via `affiche(d.valeur())`) dépend de l'allocateur. Les opérations mixtes `entier`/`decimal` sont promues automatiquement vers `decimal`, et les listes typées (`int`, `double`, `char*`) supportent l'indexage `l[i]`, `pour ... dans` et `supprime()` de façon identique sur les deux backends.
+**Backend ASM x86-64 :** Linux, macOS et Windows sont pris en charge. Le runtime utilise les syscalls Linux, `libSystem` sur macOS et `kernel32` (`ReadFile`/`WriteFile`/`ExitProcess`) sur Windows. Sous Windows, Lopos essaie `lld-link` avec `kernel32.lib`, puis utilise automatiquement le fallback MinGW (`gcc` + `libkernel32.a`) si l'import library MSVC n'est pas disponible. Le code assembleur est généré pour l'OS hôte par défaut ; une cible explicite peut être demandée avec `--cible linux|macos|windows` (l'assemblage croisé produit un fichier objet, l'édition de liens finale doit alors être faite avec les outils de la cible). Les fonctions ASM acceptent plus de six arguments grâce au passage des arguments supplémentaires sur la pile. `principal` peut recevoir `argc` et `argv` avec `principal(argc: (entier), argv: (tableau(texte))):`. Il n'y a pas de FFI Lopos externe. Les limites restantes sont le `modulo` sur `decimal` et l'affichage d'un pointeur brut (liste/dictionnaire via `affiche(d.valeur())`) qui dépend de l'allocateur. Les opérations mixtes `entier`/`decimal` sont promues automatiquement vers `decimal`, et les listes typées (`int`, `double`, `char*`) supportent l'indexage `l[i]`, `pour ... dans` et `supprime()` de façon identique sur les deux backends.
 
 Exemples :
 
@@ -383,6 +396,44 @@ Puis rechargez le fichier : `source ~/.bashrc`
 
 ```bash
 cargo install --path /home/luderick/Lopos/lps_code --locked
+```
+
+### Méthode 5 : Installation Windows
+
+Dans **PowerShell**, depuis le dossier du projet :
+
+```powershell
+cd C:\Lopos\lps_code
+
+# Compiler et installer lopos.exe dans %USERPROFILE%\.cargo\bin
+cargo build --release
+cargo install --path . --locked --force
+
+# Vérifier l'installation
+lopos.exe --version
+```
+
+`cargo install` copie automatiquement `lopos.exe` dans :
+
+```text
+C:\Users\<Utilisateur>\.cargo\bin\lopos.exe
+```
+
+Ce dossier est normalement ajouté au `PATH` lors de l'installation de Rust.
+Si `lopos.exe` n'est pas reconnu, ajoutez-le temporairement dans PowerShell :
+
+```powershell
+$env:Path += ";$env:USERPROFILE\.cargo\bin"
+lopos.exe --version
+```
+
+Depuis **Git Bash**, les commandes équivalentes sont :
+
+```bash
+cd /c/Lopos/lps_code
+cargo build --release
+cargo install --path . --locked --force
+lopos.exe --version
 ```
 
 ---

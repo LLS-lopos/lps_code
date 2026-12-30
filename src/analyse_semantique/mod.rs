@@ -373,6 +373,289 @@ impl EnvironnementTypes {
         }
     }
 
+    pub fn valider_programme(&mut self, programme: &Programme) -> Result<(), String> {
+        self.effacer();
+        self.enregistrer_programme(programme);
+
+        for classe in &programme.classes {
+            for methode in &classe.methodes {
+                self.effacer_locaux();
+                self.types_vars
+                    .insert("soi".to_string(), classe.nom.clone());
+                self.types_params
+                    .insert("soi".to_string(), Type::Classe(classe.nom.clone()));
+                for (nom, type_) in &methode.parametres {
+                    self.types_vars
+                        .insert(nom.clone(), type_vers_cible(type_));
+                    self.types_params.insert(nom.clone(), type_.clone());
+                }
+                self.valider_instructions(
+                    &methode.corps,
+                    Some(&classe.nom),
+                    &methode.type_retour,
+                )?;
+            }
+        }
+
+        for fonction in &programme.fonctions {
+            if fonction.nom == "principal" {
+                if !fonction.parametres.is_empty() && fonction.parametres.len() != 2 {
+                    return Err(
+                        "principal accepte zero parametre, ou argc: (entier) et argv: (tableau(texte))"
+                            .to_string(),
+                    );
+                }
+                if fonction.parametres.len() == 2
+                    && (!matches!(&fonction.parametres[0].1, Type::Entier)
+                        || !matches!(
+                            &fonction.parametres[1].1,
+                            Type::Tableau(element) if matches!(element.as_ref(), Type::Texte)
+                        ))
+                {
+                    return Err(
+                        "principal attend argc: (entier) et argv: (tableau(texte))".to_string()
+                    );
+                }
+            }
+            self.effacer_locaux();
+            for (nom, type_) in &fonction.parametres {
+                self.types_vars.insert(nom.clone(), type_vers_cible(type_));
+                self.types_params.insert(nom.clone(), type_.clone());
+            }
+            self.valider_instructions(&fonction.corps, None, &fonction.type_retour)?;
+        }
+        Ok(())
+    }
+
+    fn valider_instructions(
+        &mut self,
+        instructions: &[Instruction],
+        classe_courante: Option<&str>,
+        type_retour: &Type,
+    ) -> Result<(), String> {
+        for instruction in instructions {
+            match instruction {
+                Instruction::Var { nom, type_, valeur } => {
+                    self.valider_expression(valeur, classe_courante)?;
+                    let type_reel = type_
+                        .as_ref()
+                        .map(type_vers_cible)
+                        .unwrap_or_else(|| self.inferer_type(valeur));
+                    self.types_vars.insert(nom.clone(), type_reel);
+                }
+                Instruction::Affectation { cible, valeur } => {
+                    self.valider_expression(cible, classe_courante)?;
+                    self.valider_expression(valeur, classe_courante)?;
+                }
+                Instruction::Retour(valeur) => {
+                    self.valider_expression(valeur, classe_courante)?;
+                    if !type_compatible(&self.inferer_type(valeur), type_retour) {
+                        return Err(format!(
+                            "Type de retour incompatible : '{}' attendu, '{}' trouve",
+                            type_vers_cible(type_retour),
+                            self.inferer_type(valeur)
+                        ));
+                    }
+                }
+                Instruction::Expression(expr) | Instruction::Affiche(expr) => {
+                    self.valider_expression(expr, classe_courante)?;
+                }
+                Instruction::Saisie { type_, .. } => {
+                    if let Some(type_) = type_ {
+                        if !matches!(type_, Type::Entier | Type::Decimal | Type::Texte) {
+                            return Err("Type invalide pour saisie".to_string());
+                        }
+                    }
+                }
+                Instruction::Si {
+                    condition,
+                    branche_alors,
+                    branches_sinon,
+                    branche_alors_defaut,
+                } => {
+                    self.valider_expression(condition, classe_courante)?;
+                    self.valider_instructions(branche_alors, classe_courante, type_retour)?;
+                    for (condition, corps) in branches_sinon {
+                        self.valider_expression(condition, classe_courante)?;
+                        self.valider_instructions(corps, classe_courante, type_retour)?;
+                    }
+                    if let Some(corps) = branche_alors_defaut {
+                        self.valider_instructions(corps, classe_courante, type_retour)?;
+                    }
+                }
+                Instruction::TantQue { condition, corps } => {
+                    self.valider_expression(condition, classe_courante)?;
+                    self.valider_instructions(corps, classe_courante, type_retour)?;
+                }
+                Instruction::PourRange {
+                    debut,
+                    fin,
+                    pas,
+                    corps,
+                    ..
+                } => {
+                    self.valider_expression(debut, classe_courante)?;
+                    self.valider_expression(fin, classe_courante)?;
+                    self.valider_expression(pas, classe_courante)?;
+                    self.valider_instructions(corps, classe_courante, type_retour)?;
+                }
+                Instruction::PourIn {
+                    iterable, corps, ..
+                } => {
+                    self.valider_expression(iterable, classe_courante)?;
+                    self.valider_instructions(corps, classe_courante, type_retour)?;
+                }
+                Instruction::Quitter => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn valider_expression(
+        &mut self,
+        expression: &Expression,
+        classe_courante: Option<&str>,
+    ) -> Result<(), String> {
+        match expression {
+            Expression::Binaire { gauche, droite, .. } => {
+                self.valider_expression(gauche, classe_courante)?;
+                self.valider_expression(droite, classe_courante)?;
+            }
+            Expression::Unaie { operande, .. } => {
+                self.valider_expression(operande, classe_courante)?;
+            }
+            Expression::Appel { appele, arguments } => {
+                self.valider_expression(appele, classe_courante)?;
+                for argument in arguments {
+                    self.valider_expression(argument, classe_courante)?;
+                }
+                self.valider_appel(appele, arguments, classe_courante)?;
+            }
+            Expression::AppelRange(arguments) => {
+                if !(1..=3).contains(&arguments.len()) {
+                    return Err("range attend 1 à 3 arguments".to_string());
+                }
+                for argument in arguments {
+                    self.valider_expression(argument, classe_courante)?;
+                }
+            }
+            Expression::AccesChamp { objet, .. } => {
+                self.valider_expression(objet, classe_courante)?;
+            }
+            Expression::Nouveau { classe, champs } => {
+                if !self.classes.contains_key(classe) {
+                    return Err(format!("Classe '{}' inconnue", classe));
+                }
+                for (_, valeur) in champs {
+                    self.valider_expression(valeur, classe_courante)?;
+                }
+            }
+            Expression::AccesTableau { tableau, index } => {
+                self.valider_expression(tableau, classe_courante)?;
+                self.valider_expression(index, classe_courante)?;
+            }
+            Expression::Liste(elements) => {
+                for element in elements {
+                    self.valider_expression(element, classe_courante)?;
+                }
+            }
+            Expression::ListeTaille(liste) => self.valider_expression(liste, classe_courante)?,
+            Expression::ListeAjoute { liste, valeur } => {
+                self.valider_expression(liste, classe_courante)?;
+                self.valider_expression(valeur, classe_courante)?;
+            }
+            Expression::ListeSupprime { liste, index } => {
+                self.valider_expression(liste, classe_courante)?;
+                self.valider_expression(index, classe_courante)?;
+            }
+            Expression::Dictionnaire(paires) => {
+                for (cle, valeur) in paires {
+                    self.valider_expression(cle, classe_courante)?;
+                    self.valider_expression(valeur, classe_courante)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn valider_appel(
+        &self,
+        appele: &Expression,
+        arguments: &[Expression],
+        classe_courante: Option<&str>,
+    ) -> Result<(), String> {
+        if let Expression::Ident(nom) = appele {
+            match nom.as_str() {
+                "liste" | "dictionnaire" if arguments.is_empty() => return Ok(()),
+                "taille" if arguments.len() == 1 => return Ok(()),
+                "ajoute" | "supprime" if arguments.len() == 2 => return Ok(()),
+                "liste" | "dictionnaire" | "taille" | "ajoute" | "supprime" => {
+                    return Err(format!(
+                        "Appel '{}' avec {} arguments : arité invalide",
+                        nom,
+                        arguments.len()
+                    ));
+                }
+                _ => {}
+            }
+            let fonction = self
+                .signatures_fonctions
+                .get(nom)
+                .ok_or_else(|| format!("Fonction '{}' inconnue", nom))?;
+            self.valider_signature(nom, &fonction.parametres, arguments)
+        } else if let Expression::AccesChamp { objet, champ } = appele {
+            if matches!(champ.as_str(), "cle" | "valeur") {
+                return Ok(());
+            }
+            let classe = if matches!(objet.as_ref(), Expression::Soi) {
+                classe_courante.map(str::to_string)
+            } else {
+                self.classe_de_expr(objet, None).ok()
+            }
+            .ok_or_else(|| format!("Objet de la methode '{}' inconnu", champ))?;
+            let methode = self
+                .signatures_methodes
+                .get(&(classe.clone(), champ.clone()))
+                .ok_or_else(|| format!("Methode '{}.{}' inconnue", classe, champ))?;
+            self.valider_signature(
+                &format!("{}.{}", classe, champ),
+                &methode.parametres,
+                arguments,
+            )
+        } else {
+            Err("Appel non supporte".to_string())
+        }
+    }
+
+    fn valider_signature(
+        &self,
+        nom: &str,
+        parametres: &[(String, Type)],
+        arguments: &[Expression],
+    ) -> Result<(), String> {
+        if parametres.len() != arguments.len() {
+            return Err(format!(
+                "Appel '{}' avec {} arguments, {} attendus",
+                nom,
+                arguments.len(),
+                parametres.len()
+            ));
+        }
+        for ((_, attendu), argument) in parametres.iter().zip(arguments) {
+            let actuel = self.inferer_type(argument);
+            if !type_compatible(&actuel, attendu) {
+                return Err(format!(
+                    "Argument incompatible dans '{}' : '{}' attendu, '{}' trouve",
+                    nom,
+                    type_vers_cible(attendu),
+                    actuel
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub fn dict_cle_appel(&self, expr: &Expression) -> Option<(String, Expression)> {
         match expr {
             Expression::Appel { appele, arguments } if arguments.len() == 1 => {
@@ -430,6 +713,14 @@ pub fn type_vers_cible(type_: &Type) -> String {
         Type::Liste(type_elem) => format!("{}*", type_vers_cible(type_elem)),
         Type::Dictionnaire(_, _) => "void*".to_string(),
     }
+}
+
+fn type_compatible(actuel: &str, attendu: &Type) -> bool {
+    let attendu = type_vers_cible(attendu);
+    actuel == attendu
+        || (actuel == "int" && attendu == "double")
+        || (attendu == "void*" && actuel != "void")
+        || (actuel.ends_with('*') && actuel.trim_end_matches('*') == attendu)
 }
 
 pub fn est_type_primitif(type_: &str) -> bool {
@@ -558,5 +849,35 @@ fonc principal():
             arguments: vec![],
         };
         assert_eq!(env.inferer_type(&appel), "int");
+    }
+
+    #[test]
+    fn test_validation_arite_et_type_arguments() {
+        let source = "fonc addition(a: (entier), b: (entier)) -> (entier):\n    retour a + b\nfonc principal():\n    affiche(addition(1, 2))\n";
+        let mut lexer = AnalyseurLexical::nouveau(source);
+        let mut parser = AnalyseurSyntaxique::nouveau(lexer.analyser().unwrap());
+        let programme = parser.analyser().unwrap();
+        let mut env = EnvironnementTypes::nouveau();
+        assert!(env.valider_programme(&programme).is_ok());
+
+        let source_invalide =
+            "fonc addition(a: (entier), b: (entier)) -> (entier):\n    retour a + b\nfonc principal():\n    affiche(addition(\"x\"))\n";
+        let mut lexer = AnalyseurLexical::nouveau(source_invalide);
+        let mut parser = AnalyseurSyntaxique::nouveau(lexer.analyser().unwrap());
+        let programme = parser.analyser().unwrap();
+        let mut env = EnvironnementTypes::nouveau();
+        let erreur = env.valider_programme(&programme).unwrap_err();
+        assert!(erreur.contains("arguments") || erreur.contains("Argument incompatible"));
+    }
+
+    #[test]
+    fn test_validation_type_retour() {
+        let source = "fonc dire() -> (texte):\n    retour 42\nfonc principal():\n    affiche(dire())\n";
+        let mut lexer = AnalyseurLexical::nouveau(source);
+        let mut parser = AnalyseurSyntaxique::nouveau(lexer.analyser().unwrap());
+        let programme = parser.analyser().unwrap();
+        let mut env = EnvironnementTypes::nouveau();
+        let erreur = env.valider_programme(&programme).unwrap_err();
+        assert!(erreur.contains("Type de retour incompatible"));
     }
 }

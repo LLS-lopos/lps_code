@@ -770,9 +770,20 @@ fn emettre_entree(sortie: &mut String, plateforme: Plateforme) {
         "    and rsp, -16\n\
          \x20   lea r12, [rip+eval_stack_top]\n\
          \x20   lea rax, [rip+heap_start]\n\
-         \x20   mov [rip+heap_current], rax\n\
-         \x20   call principal\n",
+         \x20   mov [rip+heap_current], rax\n",
     );
+    match plateforme {
+        Plateforme::Linux => sortie.push_str(
+            "    mov rdi, [rsp]\n\
+             \x20   lea rsi, [rsp+8]\n",
+        ),
+        Plateforme::Windows => sortie.push_str(
+            "    mov edi, ecx\n\
+             \x20   mov rsi, rdx\n",
+        ),
+        Plateforme::Macos => {}
+    }
+    sortie.push_str("    call principal\n");
     match plateforme {
         Plateforme::Linux => sortie.push_str("    mov rdi, rax\n    mov eax, 60\n    syscall\n\n"),
         Plateforme::Macos => sortie.push_str("    mov rdi, rax\n    call _exit\n\n"),

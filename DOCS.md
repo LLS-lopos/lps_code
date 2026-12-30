@@ -213,7 +213,7 @@ class CodeExample(models.Model):
 - **Erreurs** : ligne/colonne côté parseur, messages textuels côté générateur C et résolution d'imports.
 - **Syntaxe** : commentaires `#` UTF-8, opérateurs composés (`+=`, `-=`, `*=`, `/=`, `%=`), `non` / `!`, `retour()` et `tab()` ; les mots-clés (`tab`, `vide`, `non`, ...) ne peuvent pas être utilisés comme noms de variables.
 - **Makefile de `--init`** : `FICHIER` liste les points d'entrée (`principal()`), `MODULES` les fichiers `.lps` importés (dépendances) ; `build_c` / `build_asm` utilisent `&& rm -f` pour ne pas supprimer les fichiers générés en cas d'échec.
-- **ASM multiplateforme** : `--cible linux`, `--cible macos` ou `--cible windows` sélectionne le format et le runtime x86-64. Sans cible, l'OS hôte est utilisé ; en compilation croisée, un objet est produit et doit être lié sur l'OS cible.
+- **ASM multiplateforme** : `--cible linux`, `--cible macos` ou `--cible windows` sélectionne le format et le runtime x86-64. Sans cible, l'OS hôte est utilisé ; en compilation croisée, un objet est produit et doit être lié sur l'OS cible. Sous Windows, `lld-link` est utilisé si `kernel32.lib` est disponible, sinon Lopos tente automatiquement le lien MinGW avec `gcc` et `libkernel32.a`.
 - **Tests** : `cargo test` couvre le pipeline, imports, dictionnaires, listes, arguments de fonction et `--init` ; `exemples/` fournit 17 programmes vérifiés en parité C/ASM ; voir `PLAN.md` pour la roadmap.
 
 ### Phase 2 : Documentation langage
