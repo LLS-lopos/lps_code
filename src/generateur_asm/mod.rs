@@ -1102,7 +1102,7 @@ mod tests {
         let jetons = lexer.analyser().unwrap();
         let mut parser = AnalyseurSyntaxique::nouveau(jetons);
         let programme = parser.analyser().unwrap();
-        let mut generateur = GenerateurAsm::nouveau();
+        let mut generateur = GenerateurAsm::avec_plateforme(Plateforme::Linux);
         generateur.generer(&programme).unwrap()
     }
 

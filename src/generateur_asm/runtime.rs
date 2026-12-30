@@ -839,8 +839,8 @@ fn emettre_sys(sortie: &mut String, plateforme: Plateforme) {
                  \x20   mov ecx, -11\n\
                  \x20   call qword ptr [rip+__imp_GetStdHandle]\n\
                  \x20   mov rcx, rax\n\
-                 \x20   mov rdx, [rsp+56]\n\
-                 \x20   mov r8, [rsp+64]\n\
+                 \x20   mov rdx, [rsp+48]\n\
+                 \x20   mov r8, [rsp+56]\n\
                  \x20   mov qword ptr [rsp+32], 0\n\
                  \x20   lea r9, [rsp+40]\n\
                  \x20   call qword ptr [rip+__imp_WriteFile]\n\
@@ -904,9 +904,6 @@ pub fn emettre_donnees(sortie: &mut String, plateforme: Plateforme) {
          rt_in_pos:\n    .space 8\n\
          rt_in_len:\n    .space 8\n\n",
     );
-    if plateforme == Plateforme::Windows {
-        sortie.push_str(".section .drectve\n    .asciz \" -defaultlib:kernel32.lib \"\n");
-    }
     if let Some(note) = plateforme.note_stack() {
         sortie.push_str(note);
         sortie.push('\n');

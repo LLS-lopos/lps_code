@@ -66,7 +66,7 @@ cargo test                            # Lancer les tests (44)
 - `liste()` et `[a, b]` utilisent la structure dynamique `{taille, capacite, donnees*}` ; `types_listes` suit le type des éléments pour `pour ... dans` et `affiche`.
 - Limites : ASM x86-64 Linux/macOS/Windows, pas de FFI, pas de modulo sur `decimal` ; `affiche()` sur une liste ou `d.valeur()` affiche les octets bruts du pointeur (parité non garantie entre backends). Les arguments supplémentaires sont passés sur la pile.
 - `--cible linux|macos|windows` sélectionne la plateforme ASM ; par défaut la plateforme hôte est utilisée. En compilation croisée, l'assembleur produit un objet (`.o`) et l'édition de liens finale est faite sur la plateforme cible.
-- Sous Windows, l'édition de liens utilise Clang puis bascule sur GCC/MinGW pour les installations qui ne fournissent pas `kernel32.lib`.
+- Sous Windows, l'édition de liens utilise Clang puis bascule sur GCC/MinGW (`libkernel32.a`).
 - Promotions `int` → `double` (`cvtsi2sd`) dans les opérations mixtes côté ASM ; `types_listes` est synchronisé avec `env.types_listes` pour l'indexage `l[i]` et `pour ... dans`.
 - Pour la parité C/ASM, `main` côté C retourne `0` explicitement et `Saisie` enregistre le type réel de la variable (`int`/`double`/`char*`).
 

@@ -175,7 +175,9 @@ fn compiler(fichier: &str, backend: Backend, executer: bool, cible: Plateforme) 
     let code = generateur.generer(&programme)?;
 
     let nom_base = fichier.trim_end_matches(".lps");
-    let fichier_exec = if backend == Backend::Asm {
+    let fichier_exec = if backend == Backend::Asm
+        || (backend == Backend::C && Plateforme::hote() == Plateforme::Windows)
+    {
         format!("{}{}", nom_base, cible.extension_executable())
     } else {
         nom_base.to_string()
@@ -217,7 +219,10 @@ fn compiler(fichier: &str, backend: Backend, executer: bool, cible: Plateforme) 
 
     if executer {
         println!("--- Execution ---");
-        let chemin_exec = if fichier_exec.contains('/') {
+        let chemin_exec = if Path::new(&fichier_exec).is_absolute()
+            || fichier_exec.contains('/')
+            || fichier_exec.contains('\\')
+        {
             fichier_exec.to_string()
         } else {
             format!("./{}", fichier_exec)
@@ -956,7 +961,11 @@ fonc principal():
         let fichier = dossier.join(format!("{}.lps", nom));
         fs::write(&fichier, source).unwrap();
         compiler(fichier.to_str().unwrap(), backend, false, Plateforme::hote()).unwrap();
-        let executable = dossier.join(nom);
+        let executable = if cfg!(windows) {
+            dossier.join(format!("{}.exe", nom))
+        } else {
+            dossier.join(nom)
+        };
         let mut enfant = Command::new(&executable)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1051,7 +1060,7 @@ fonc principal():
 fonc principal(argc: (entier), argv: (tableau(texte))):
     affiche(argc)
 "#;
-        verifier_parite(source, "argc_argv", "arg1\n", false);
+        verifier_parite(source, "argc_argv", "", false);
     }
 
     #[test]
