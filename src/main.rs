@@ -204,7 +204,19 @@ fn compiler(fichier: &str, backend: Backend, executer: bool, cible: Plateforme) 
             fs::write(&fichier_s, &code)
                 .map_err(|e| format!("Erreur : impossible d'ecrire le fichier ASM: {}", e))?;
             println!("Code ASM genere : {}", fichier_s);
-            assembler_asm(&fichier_s, &fichier_o, &fichier_exec, cible)?;
+            let principal_a_arguments = programme
+                .fonctions
+                .iter()
+                .find(|fonction| fonction.nom == "principal")
+                .map(|fonction| !fonction.parametres.is_empty())
+                .unwrap_or(false);
+            assembler_asm(
+                &fichier_s,
+                &fichier_o,
+                &fichier_exec,
+                cible,
+                principal_a_arguments,
+            )?;
             if executer && cible != Plateforme::hote() {
                 return Err(format!(
                     "Erreur : execution impossible en compilation croisee vers '{}' (cible : {})",
@@ -266,6 +278,7 @@ fn assembler_asm(
     fichier_o: &str,
     fichier_exec: &str,
     cible: Plateforme,
+    principal_a_arguments: bool,
 ) -> Result<(), String> {
     let hote = Plateforme::hote();
     let base = fichier_s.trim_end_matches(".s");
@@ -322,46 +335,93 @@ fn assembler_asm(
             Ok(())
         }
         (Plateforme::Windows, Plateforme::Windows) => {
-            // Le CRT Windows appelle `main(argc, argv)`. Le runtime Lopos
-            // retransmet ensuite ces deux arguments à `principal`.
             executer_outil(
                 "clang",
                 &["-c", fichier_s, "-o", fichier_o],
                 "d'assemblage ASM (Windows)",
             )?;
-            let sortie_clang = Command::new("clang")
-                .args([fichier_o, "-o", fichier_exec])
-                .output();
-            if sortie_clang
-                .as_ref()
-                .map(|sortie| sortie.status.success())
-                .unwrap_or(false)
-            {
-                Ok(())
-            } else {
-                // MinGW fournit libkernel32.a et son CRT, mais pas kernel32.lib.
-                let sortie_gcc = Command::new("gcc")
+            if principal_a_arguments {
+                // Le CRT Windows appelle `main(argc, argv)`.
+                let sortie_clang = Command::new("clang")
                     .args([fichier_o, "-o", fichier_exec])
-                    .output()
-                    .map_err(|e| {
-                        format!(
-                            "Erreur : ni clang ni gcc MinGW ne sont accessibles: {}",
-                            e
-                        )
-                    })?;
-                if sortie_gcc.status.success() {
+                    .output();
+                if sortie_clang
+                    .as_ref()
+                    .map(|sortie| sortie.status.success())
+                    .unwrap_or(false)
+                {
                     Ok(())
                 } else {
-                    let erreur_clang = match &sortie_clang {
-                        Ok(sortie) => String::from_utf8_lossy(&sortie.stderr).to_string(),
-                        Err(erreur) => erreur.to_string(),
-                    };
-                    Err(format!(
-                        "Erreur d'edition de liens ASM (Windows). clang: {}\
-                         \nFallback MinGW gcc: {}",
-                        erreur_clang,
-                        String::from_utf8_lossy(&sortie_gcc.stderr)
-                    ))
+                    let sortie_gcc = Command::new("gcc")
+                        .args([fichier_o, "-o", fichier_exec])
+                        .output()
+                        .map_err(|e| {
+                            format!(
+                                "Erreur : ni clang ni gcc MinGW ne sont accessibles: {}",
+                                e
+                            )
+                        })?;
+                    if sortie_gcc.status.success() {
+                        Ok(())
+                    } else {
+                        let erreur_clang = match &sortie_clang {
+                            Ok(sortie) => String::from_utf8_lossy(&sortie.stderr).to_string(),
+                            Err(erreur) => erreur.to_string(),
+                        };
+                        Err(format!(
+                            "Erreur d'edition de liens ASM (Windows). clang: {}\
+                             \nFallback MinGW gcc: {}",
+                            erreur_clang,
+                            String::from_utf8_lossy(&sortie_gcc.stderr)
+                        ))
+                    }
+                }
+            } else {
+                // Les programmes Lopos sans argc/argv utilisent un point
+                // d'entrée direct et n'ont pas besoin du CRT Windows.
+                let sortie_lld = Command::new("lld-link")
+                    .args([
+                        "/subsystem:console",
+                        "/machine:x64",
+                        "/entry:main",
+                        &format!("/out:{}", fichier_exec),
+                        fichier_o,
+                    ])
+                    .output()
+                    .ok();
+                if sortie_lld
+                    .as_ref()
+                    .map(|sortie| sortie.status.success())
+                    .unwrap_or(false)
+                {
+                    Ok(())
+                } else {
+                    let sortie_gcc = Command::new("gcc")
+                        .args([
+                            "-nostdlib",
+                            fichier_o,
+                            "-o",
+                            fichier_exec,
+                            "-Wl,--entry=main",
+                            "-lkernel32",
+                        ])
+                        .output()
+                        .map_err(|e| {
+                            format!("Erreur : gcc MinGW est inaccessible: {}", e)
+                        })?;
+                    if sortie_gcc.status.success() {
+                        Ok(())
+                    } else {
+                        let erreur_lld = sortie_lld
+                            .map(|sortie| String::from_utf8_lossy(&sortie.stderr).to_string())
+                            .unwrap_or_else(|| "lld-link inaccessible".to_string());
+                        Err(format!(
+                            "Erreur d'edition de liens ASM (Windows). lld-link: {}\
+                             \nFallback MinGW gcc: {}",
+                            erreur_lld,
+                            String::from_utf8_lossy(&sortie_gcc.stderr)
+                        ))
+                    }
                 }
             }
         }
