@@ -1034,59 +1034,58 @@ impl Generateur for GenerateurAsm {
 fn prefixer_symboles_macho(assemblage: &str) -> String {
     let mut globaux = std::collections::HashSet::new();
     for ligne in assemblage.lines() {
-        if let Some(nom) = ligne.split(':').next() {
-            if !nom.is_empty()
-                && nom.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-                && nom
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
-            {
-                globaux.insert(nom.to_string());
-            }
+        let Some(nom) = ligne.strip_suffix(':') else {
+            continue;
+        };
+        if !nom.is_empty()
+            && nom.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            && nom
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
+            globaux.insert(nom.to_string());
         }
     }
 
     let mut sortie = String::with_capacity(assemblage.len() + globaux.len() * 2);
-    let mut en_chaine = false;
-    let mut echappement = false;
-    let mut ident = String::new();
-    let mut flux = assemblage.chars().peekable();
-
-    while let Some(c) = flux.next() {
-        if en_chaine {
-            sortie.push(c);
-            if echappement {
-                echappement = false;
-            } else if c == '\\' {
-                echappement = true;
-            } else if c == '"' {
-                en_chaine = false;
+    for ligne in assemblage.lines() {
+        let ligne_trim = ligne.trim();
+        if let Some(nom) = ligne_trim.strip_suffix(':') {
+            if globaux.contains(nom) {
+                sortie.push_str(&ligne[..ligne.len() - nom.len()]);
+                if !nom.starts_with('_') {
+                    sortie.push('_');
+                }
+                sortie.push_str(nom);
+                sortie.push(':');
+            } else {
+                sortie.push_str(ligne);
             }
-            continue;
-        }
-        if c == '"' {
-            en_chaine = true;
-            sortie.push(c);
-            continue;
-        }
-        if c.is_ascii_alphanumeric() || c == '_' {
-            ident.push(c);
-            continue;
-        }
-        if !ident.is_empty() {
-            if globaux.contains(&ident) {
+        } else if let Some(nom) = ligne_trim.strip_prefix(".globl ") {
+            sortie.push_str(&ligne[..ligne.len() - nom.len()]);
+            if !nom.starts_with('_') {
                 sortie.push('_');
             }
-            sortie.push_str(&ident);
-            ident.clear();
+            sortie.push_str(nom);
+        } else if ligne.contains(".asciz") {
+            sortie.push_str(ligne);
+        } else {
+            let mut resultat = ligne.to_string();
+            for nom in &globaux {
+                if nom.starts_with('.') || nom.starts_with('_') {
+                    continue;
+                }
+                let prefixe = format!("_{}", nom);
+                resultat = resultat.replace(&format!("call {}", nom), &format!("call {}", prefixe));
+                resultat = resultat.replace(&format!("jmp {}", nom), &format!("jmp {}", prefixe));
+                resultat = resultat.replace(
+                    &format!("[rip+{}]", nom),
+                    &format!("[rip+{}]", prefixe),
+                );
+            }
+            sortie.push_str(&resultat);
         }
-        sortie.push(c);
-    }
-    if !ident.is_empty() {
-        if globaux.contains(&ident) {
-            sortie.push('_');
-        }
-        sortie.push_str(&ident);
+        sortie.push('\n');
     }
     sortie
 }

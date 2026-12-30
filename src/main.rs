@@ -999,10 +999,16 @@ fonc principal():
             .collect()
     }
 
+    fn normaliser_fins_de_ligne(sortie: &str) -> String {
+        sortie.replace("\r\n", "\n")
+    }
+
     fn verifier_parite(source: &str, nom: &str, entree: &str, normaliser: bool) {
         let (sortie_c, code_c) = compiler_et_executer(source, nom, Backend::C, entree);
         let (sortie_asm, code_asm) = compiler_et_executer(source, nom, Backend::Asm, entree);
         assert_eq!(code_c, code_asm, "code de retour pour {}", nom);
+        let sortie_c = normaliser_fins_de_ligne(&sortie_c);
+        let sortie_asm = normaliser_fins_de_ligne(&sortie_asm);
         if normaliser {
             assert_eq!(
                 normaliser_pointeurs(&sortie_c),
@@ -1143,8 +1149,10 @@ fonc principal():
         compiler(fichier.to_str().unwrap(), Backend::Asm, false, Plateforme::hote()).unwrap();
         let sortie_asm = Command::new(dossier.join("prog")).output().unwrap();
         assert!(sortie_asm.status.success());
-        assert_eq!(sortie_c.stdout, sortie_asm.stdout);
-        let sortie = String::from_utf8_lossy(&sortie_c.stdout);
+        let sortie_c = normaliser_fins_de_ligne(&String::from_utf8_lossy(&sortie_c.stdout));
+        let sortie_asm = normaliser_fins_de_ligne(&String::from_utf8_lossy(&sortie_asm.stdout));
+        assert_eq!(sortie_c, sortie_asm);
+        let sortie = sortie_c;
         assert_eq!(sortie, "10\n20\nsalut\n");
         fs::remove_dir_all(dossier).unwrap();
     }

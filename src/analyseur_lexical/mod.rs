@@ -336,6 +336,9 @@ impl AnalyseurLexical {
                     count += 4;
                     pos_temp += 1;
                 }
+                Some('\r') => {
+                    pos_temp += 1;
+                }
                 Some('\n') => {
                     pos_temp += 1;
                     count = 0;
