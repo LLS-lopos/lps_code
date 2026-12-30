@@ -379,10 +379,44 @@ impl AnalyseurSyntaxique {
 
     fn parser_import_selectif(&mut self) -> Result<Import, String> {
         self.consommer(TypeJeton::Dans)?;
+        if let TypeJeton::LitTexte(module) = &self.jeton_courant().type_ {
+            let module = module.clone();
+            let ligne = self.jeton_courant().ligne;
+            let colonne = self.jeton_courant().colonne;
+            self.avancer();
+            self.consommer(TypeJeton::Importer)?;
+            let symboles = self.parser_symboles_importer(ligne, colonne)?;
+            return Ok(Import { module, symboles });
+        }
         let module = self.parser_chemin_module()?;
         self.consommer(TypeJeton::Import)?;
         let symboles = self.parser_liste_symboles()?;
         Ok(Import { module, symboles })
+    }
+
+    fn parser_symboles_importer(&mut self, ligne: usize, colonne: usize) -> Result<Vec<String>, String> {
+        match &self.jeton_courant().type_ {
+            TypeJeton::Tout => {
+                self.avancer();
+                Ok(Vec::new())
+            }
+            TypeJeton::LitTexte(liste) => {
+                let liste = liste.clone();
+                self.avancer();
+                let symboles: Vec<String> = liste
+                    .split(',')
+                    .map(|s| s.trim().to_string())
+                    .collect();
+                if symboles.is_empty() || symboles.iter().any(|s| s.is_empty()) {
+                    return Err(format!(
+                        "Erreur à la ligne {}, colonne {} : liste de symboles vide ou mal formee",
+                        ligne, colonne
+                    ));
+                }
+                Ok(symboles)
+            }
+            _ => Err(self.erreur_attendu("_all ou liste de symboles entre guillemets")),
+        }
     }
 
     fn parser_chemin_module(&mut self) -> Result<String, String> {
@@ -546,6 +580,18 @@ impl AnalyseurSyntaxique {
                     valeur: Expression::Binaire {
                         gauche: Box::new(expr),
                         op: OperateurBinaire::Division,
+                        droite: Box::new(valeur),
+                    },
+                })
+            }
+            TypeJeton::ModuloEgal => {
+                self.avancer();
+                let valeur = self.parser_expression()?;
+                Ok(Instruction::Affectation {
+                    cible: expr.clone(),
+                    valeur: Expression::Binaire {
+                        gauche: Box::new(expr),
+                        op: OperateurBinaire::Modulo,
                         droite: Box::new(valeur),
                     },
                 })
@@ -813,6 +859,18 @@ impl AnalyseurSyntaxique {
                 .to_string();
                 self.avancer();
                 self.parser_suite_ident(Expression::Ident(nom))
+            }
+            TypeJeton::Retour => {
+                self.avancer();
+                self.consommer(TypeJeton::ParentheseOuvrante)?;
+                self.consommer(TypeJeton::ParentheseFermante)?;
+                Ok(Expression::RetourLigne)
+            }
+            TypeJeton::Tabulation => {
+                self.avancer();
+                self.consommer(TypeJeton::ParentheseOuvrante)?;
+                self.consommer(TypeJeton::ParentheseFermante)?;
+                Ok(Expression::Tabulation)
             }
             TypeJeton::AccoladeOuvrante => {
                 self.avancer();
@@ -1129,6 +1187,46 @@ mod tests {
     }
 
     #[test]
+    fn test_import_importer_all() {
+        let source = "dans \"mon fichier\" importer _all\nfonc principal():\n    affiche(1)\n";
+        let programme = parser_source(source);
+        assert_eq!(programme.imports.len(), 1);
+        assert_eq!(programme.imports[0].module, "mon fichier");
+        assert!(programme.imports[0].symboles.is_empty());
+    }
+
+    #[test]
+    fn test_import_importer_symboles() {
+        let source = "dans \"mon_fichier\" importer \"ma_fonction_1, ma_fonction_2\"\n";
+        let programme = parser_source(source);
+        assert_eq!(programme.imports.len(), 1);
+        assert_eq!(programme.imports[0].module, "mon_fichier");
+        assert_eq!(
+            programme.imports[0].symboles,
+            vec!["ma_fonction_1", "ma_fonction_2"]
+        );
+    }
+
+    #[test]
+    fn test_import_importer_erreurs() {
+        for source in [
+            "dans \"mon_fichier\" importer \"\"\n",
+            "dans \"mon_fichier\" importer \"a, \"\n",
+            "dans \"mon_fichier\" \"_all\"\n",
+            "dans \"mon_fichier\" importer autre\n",
+        ] {
+            let mut lexer = AnalyseurLexical::nouveau(source);
+            let jetons = lexer.analyser().unwrap();
+            let mut parser = AnalyseurSyntaxique::nouveau(jetons);
+            assert!(
+                parser.analyser().is_err(),
+                "source invalide acceptee: {}",
+                source
+            );
+        }
+    }
+
+    #[test]
     fn test_import_selectif_vide_erreur() {
         let mut lexer = AnalyseurLexical::nouveau("dans (mon_module) import ()\n");
         let jetons = lexer.analyser().unwrap();
@@ -1157,6 +1255,32 @@ mod tests {
         assert!(matches!(
             programme.fonctions[0].corps[2],
             Instruction::PourIn { ref var, .. } if var == "x"
+        ));
+    }
+
+    #[test]
+    fn test_modulo_egal() {
+        let programme = parser_source("fonc principal():\n    var n = 17\n    n %= 5\n");
+        assert!(matches!(
+            &programme.fonctions[0].corps[1],
+            Instruction::Affectation {
+                valeur: Expression::Binaire {
+                    op: OperateurBinaire::Modulo,
+                    ..
+                },
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn test_retour_et_tabulation() {
+        let programme = parser_source("fonc principal():\n    affiche(retour() + tab())\n");
+        assert!(matches!(
+            &programme.fonctions[0].corps[0],
+            Instruction::Affiche(Expression::Binaire { gauche, droite, .. })
+                if matches!(gauche.as_ref(), Expression::RetourLigne)
+                    && matches!(droite.as_ref(), Expression::Tabulation)
         ));
     }
 }

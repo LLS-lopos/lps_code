@@ -35,6 +35,37 @@ impl GenerateurC {
         self.ligne("#include <stdlib.h>");
         self.ligne("#include <string.h>");
         self.ligne("");
+        self.ligne("static char* lps_concat3(const char* a, const char* sep, const char* b) {");
+        self.ligne("    size_t la = a ? strlen(a) : 0;");
+        self.ligne("    size_t ls = sep ? strlen(sep) : 0;");
+        self.ligne("    size_t lb = b ? strlen(b) : 0;");
+        self.ligne("    char* r = (char*)malloc(la + ls + lb + 1);");
+        self.ligne("    if (!r) return (char*)\"\";");
+        self.ligne("    if (la) memcpy(r, a, la);");
+        self.ligne("    if (ls) memcpy(r + la, sep, ls);");
+        self.ligne("    memcpy(r + la + ls, b, lb + 1);");
+        self.ligne("    return r;");
+        self.ligne("}");
+        self.ligne("");
+        self.ligne("static char* lps_lire_ligne(const char* prompt) {");
+        self.ligne("    if (prompt) { printf(\"%s\", prompt); fflush(stdout); }");
+        self.ligne("    size_t cap = 64, len = 0;");
+        self.ligne("    char* buf = (char*)malloc(cap);");
+        self.ligne("    if (!buf) return (char*)\"\";");
+        self.ligne("    int c;");
+        self.ligne("    while ((c = getchar()) != EOF && c != '\\n') {");
+        self.ligne("        if (len + 1 >= cap) {");
+        self.ligne("            cap *= 2;");
+        self.ligne("            char* tmp = (char*)realloc(buf, cap);");
+        self.ligne("            if (!tmp) break;");
+        self.ligne("            buf = tmp;");
+        self.ligne("        }");
+        self.ligne("        buf[len++] = (char)c;");
+        self.ligne("    }");
+        self.ligne("    buf[len] = '\\0';");
+        self.ligne("    return buf;");
+        self.ligne("}");
+        self.ligne("");
         self.ligne("int liste_taille(void* ptr) {");
         self.ligne("    if (!ptr) return 0;");
         self.ligne("    int* meta = (int*)((char*)ptr - sizeof(int));");
@@ -53,15 +84,28 @@ impl GenerateurC {
         self.ligne("    *ptr = (char*)new_meta + sizeof(int);");
         self.ligne("}");
         self.ligne("");
-        self.ligne("void liste_supprime(void* ptr, int idx) {");
+        self.ligne("void liste_supprime_taille(void* ptr, int idx, size_t taille_elem) {");
         self.ligne("    if (!ptr) return;");
         self.ligne("    int taille = liste_taille(ptr);");
         self.ligne("    if (idx < 0 || idx >= taille) return;");
         self.ligne("    int* meta = (int*)((char*)ptr - sizeof(int));");
-        self.ligne("    for (int i = idx; i < taille - 1; i++) {");
-        self.ligne("        ((void**)ptr)[i] = ((void**)ptr)[i + 1];");
-        self.ligne("    }");
+        self.ligne("    memmove((char*)ptr + (size_t)idx * taille_elem,");
+        self.ligne("            (char*)ptr + (size_t)(idx + 1) * taille_elem,");
+        self.ligne("            (size_t)(taille - idx - 1) * taille_elem);");
         self.ligne("    meta[0]--;");
+        self.ligne("}");
+        self.ligne("");
+        self.ligne("void liste_supprime(void* ptr, int idx) {");
+        self.ligne("    liste_supprime_taille(ptr, idx, sizeof(void*));");
+        self.ligne("}");
+        self.ligne("void liste_supprime_int(void* ptr, int idx) {");
+        self.ligne("    liste_supprime_taille(ptr, idx, sizeof(int));");
+        self.ligne("}");
+        self.ligne("void liste_supprime_double(void* ptr, int idx) {");
+        self.ligne("    liste_supprime_taille(ptr, idx, sizeof(double));");
+        self.ligne("}");
+        self.ligne("void liste_supprime_char_ptr(void* ptr, int idx) {");
+        self.ligne("    liste_supprime_taille(ptr, idx, sizeof(char*));");
         self.ligne("}");
         self.ligne("");
 
@@ -316,7 +360,8 @@ impl GenerateurC {
         self.ligne("}");
         self.ligne("");
 
-        for classe in &programme.classes {
+        let classes_ordonnees = self.trier_classes_par_composition(&programme.classes)?;
+        for classe in classes_ordonnees {
             self.generer_struct_classe(classe)?;
         }
 
@@ -332,18 +377,22 @@ impl GenerateurC {
                     params.push_str(", ");
                 }
                 let type_c = analyse_semantique::type_vers_cible(type_);
-                let type_non_pointeur = type_c.trim_end_matches('*');
                 if type_c == "void" || type_c == "void*" {
                     params.push_str(&format!("void* {}", nom));
                 } else if analyse_semantique::est_type_primitif(&type_c) {
-                    params.push_str(&format!("{} {}", type_non_pointeur, nom));
+                    params.push_str(&format!("{} {}", type_c, nom));
                 } else {
+                    let type_non_pointeur = type_c.trim_end_matches('*');
                     params.push_str(&format!("{}* {}", type_non_pointeur, nom));
                 }
             }
             self.ligne(&format!(
                 "{} {}({});",
-                type_retour_c,
+                if fonction.nom == "principal" {
+                    "int"
+                } else {
+                    &type_retour_c
+                },
                 if fonction.nom == "principal" {
                     "main"
                 } else {
@@ -370,6 +419,72 @@ impl GenerateurC {
         Ok(self.sortie.clone())
     }
 
+    fn trier_classes_par_composition<'a>(
+        &self,
+        classes: &'a [Classe],
+    ) -> Result<Vec<&'a Classe>, String> {
+        let connues: std::collections::HashSet<&str> =
+            classes.iter().map(|c| c.nom.as_str()).collect();
+        let mut ordre: Vec<&'a Classe> = Vec::new();
+        let mut visitees: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        let mut pile: Vec<&str> = Vec::new();
+
+        fn visiter<'a>(
+            classe: &'a Classe,
+            classes: &'a [Classe],
+            connues: &std::collections::HashSet<&str>,
+            ordre: &mut Vec<&'a Classe>,
+            visitees: &mut std::collections::HashSet<&'a str>,
+            pile: &mut Vec<&'a str>,
+        ) -> Result<(), String> {
+            if visitees.contains(classe.nom.as_str()) {
+                return Ok(());
+            }
+            if pile.contains(&classe.nom.as_str()) {
+                let debut = pile.iter().position(|n| *n == classe.nom).unwrap_or(0);
+                let mut cycle: Vec<&str> = pile[debut..].to_vec();
+                cycle.push(classe.nom.as_str());
+                return Err(format!(
+                    "Erreur : composition cyclique de classes : {}",
+                    cycle.join(" -> ")
+                ));
+            }
+            pile.push(classe.nom.as_str());
+            for champ in &classe.champs {
+                if let Type::Classe(dep) = &champ.type_ {
+                    if connues.contains(dep.as_str()) {
+                        if let Some(classe_dep) = classes.iter().find(|c| &c.nom == dep) {
+                            visiter(
+                                classe_dep,
+                                classes,
+                                connues,
+                                ordre,
+                                visitees,
+                                pile,
+                            )?;
+                        }
+                    }
+                }
+            }
+            pile.pop();
+            visitees.insert(classe.nom.as_str());
+            ordre.push(classe);
+            Ok(())
+        }
+
+        for classe in classes {
+            visiter(
+                classe,
+                classes,
+                &connues,
+                &mut ordre,
+                &mut visitees,
+                &mut pile,
+            )?;
+        }
+        Ok(ordre)
+    }
+
     fn generer_struct_classe(&mut self, classe: &Classe) -> Result<(), String> {
         self.ligne(&format!("typedef struct {} {{", classe.nom));
         self.indent += 1;
@@ -389,12 +504,12 @@ impl GenerateurC {
             let mut params = format!("{}* soi", classe.nom);
             for (nom, type_) in &methode.parametres {
                 let type_c = analyse_semantique::type_vers_cible(type_);
-                let type_non_pointeur = type_c.trim_end_matches('*');
-                if type_c == "void" {
+                if type_c == "void" || type_c == "void*" {
                     params.push_str(&format!(", void* {}", nom));
                 } else if analyse_semantique::est_type_primitif(&type_c) {
-                    params.push_str(&format!(", {} {}", type_non_pointeur, nom));
+                    params.push_str(&format!(", {} {}", type_c, nom));
                 } else {
+                    let type_non_pointeur = type_c.trim_end_matches('*');
                     params.push_str(&format!(", {}* {}", type_non_pointeur, nom));
                 }
             }
@@ -411,12 +526,12 @@ impl GenerateurC {
             let mut params = format!("{}* soi", classe.nom);
             for (nom, type_) in &methode.parametres {
                 let type_c = analyse_semantique::type_vers_cible(type_);
-                let type_non_pointeur = type_c.trim_end_matches('*');
-                if type_c == "void" {
+                if type_c == "void" || type_c == "void*" {
                     params.push_str(&format!(", void* {}", nom));
                 } else if analyse_semantique::est_type_primitif(&type_c) {
-                    params.push_str(&format!(", {} {}", type_non_pointeur, nom));
+                    params.push_str(&format!(", {} {}", type_c, nom));
                 } else {
+                    let type_non_pointeur = type_c.trim_end_matches('*');
                     params.push_str(&format!(", {}* {}", type_non_pointeur, nom));
                 }
             }
@@ -431,8 +546,14 @@ impl GenerateurC {
 
             for (nom, type_) in &methode.parametres {
                 let type_c = analyse_semantique::type_vers_cible(type_);
-                let type_sans_etoile = type_c.trim_end_matches('*').to_string();
-                types_vars_methode.insert(nom.clone(), type_sans_etoile);
+                let type_stocke = if type_c == "void" || type_c == "void*" {
+                    "void*".to_string()
+                } else if analyse_semantique::est_type_primitif(&type_c) {
+                    type_c
+                } else {
+                    type_c.trim_end_matches('*').to_string()
+                };
+                types_vars_methode.insert(nom.clone(), type_stocke);
                 types_params_methode.insert(nom.clone(), type_.clone());
             }
 
@@ -461,23 +582,39 @@ impl GenerateurC {
                 params.push_str(", ");
             }
             let type_c = analyse_semantique::type_vers_cible(type_);
-            let type_non_pointeur = type_c.trim_end_matches('*');
             if type_c == "void" || type_c == "void*" {
                 params.push_str(&format!("void* {}", nom));
             } else if analyse_semantique::est_type_primitif(&type_c) {
-                params.push_str(&format!("{} {}", type_non_pointeur, nom));
+                params.push_str(&format!("{} {}", type_c, nom));
             } else {
+                let type_non_pointeur = type_c.trim_end_matches('*');
                 params.push_str(&format!("{}* {}", type_non_pointeur, nom));
             }
         }
 
-        self.ligne(&format!("{} {}({}) {{", type_retour_c, nom_c, params));
+        let type_retour_effectif = if nom_c == "main" {
+            "int"
+        } else {
+            &type_retour_c
+        };
+        self.ligne(&format!("{} {}({}) {{", type_retour_effectif, nom_c, params));
         self.indent += 1;
+
+        let old_types_vars = std::mem::replace(&mut self.env.types_vars, std::collections::HashMap::new());
+        let old_types_params = std::mem::replace(&mut self.env.types_params, std::collections::HashMap::new());
+        let old_types_listes = std::mem::replace(&mut self.env.types_listes, std::collections::HashMap::new());
+        let old_types_dicts = std::mem::replace(&mut self.env.types_dicts, std::collections::HashMap::new());
 
         for (nom, type_) in &fonction.parametres {
             let type_c = analyse_semantique::type_vers_cible(type_);
-            let type_sans_etoile = type_c.replace("*", "");
-            self.env.types_vars.insert(nom.clone(), type_sans_etoile);
+            let type_stocke = if type_c == "void" || type_c == "void*" {
+                "void*".to_string()
+            } else if analyse_semantique::est_type_primitif(&type_c) {
+                type_c
+            } else {
+                type_c.trim_end_matches('*').to_string()
+            };
+            self.env.types_vars.insert(nom.clone(), type_stocke);
             self.env.types_params.insert(nom.clone(), type_.clone());
         }
 
@@ -485,9 +622,13 @@ impl GenerateurC {
             self.generer_instruction(instruction, None)?;
         }
 
-        for nom in fonction.parametres.iter().map(|(n, _)| n.clone()) {
-            self.env.types_vars.remove(&nom);
-            self.env.types_params.remove(&nom);
+        self.env.types_vars = old_types_vars;
+        self.env.types_params = old_types_params;
+        self.env.types_listes = old_types_listes;
+        self.env.types_dicts = old_types_dicts;
+
+        if nom_c == "main" {
+            self.ligne("return 0;");
         }
 
         self.indent -= 1;
@@ -753,12 +894,12 @@ impl GenerateurC {
                     self.ligne(&format!("{} {};", type_c, nom));
                     self.ligne(&format!(r#"printf("%s\n", "{}: ");"#, prompt));
                     self.ligne(&format!("scanf(\"{}\", &{});", format_spec, nom));
-                self.env.types_vars.insert(nom.clone(), "void*".to_string());
+                self.env.types_vars.insert(nom.clone(), type_c.clone());
                 } else {
-                    self.ligne(&format!("char {}[256];", nom));
-                    self.ligne(&format!("printf(\"{}\\n\", \"{}: \");", "%s", prompt));
-                    self.ligne(&format!("fgets({}, 256, stdin);", nom));
-                    self.ligne(&format!("{}[strcspn({}, \"\\n\")] = 0;", nom, nom));
+                    self.ligne(&format!(
+                        "char* {} = lps_lire_ligne(\"{}: \");",
+                        nom, prompt
+                    ));
                     self.env.types_vars.insert(nom.clone(), "char*".to_string());
                 }
             }
@@ -781,8 +922,8 @@ impl GenerateurC {
             Expression::Soi => Ok("(*soi)".to_string()),
             Expression::Binaire { gauche, op, droite } => {
                 if *op == OperateurBinaire::Addition {
-                    let type_g = analyse_semantique::inferer_type_cible(gauche);
-                    let type_d = analyse_semantique::inferer_type_cible(droite);
+                    let type_g = self.env.inferer_type(gauche);
+                    let type_d = self.env.inferer_type(droite);
                     if type_g == "char*" || type_d == "char*" {
                         return self.generer_concatenation(gauche, droite, classe_courante);
                     }
@@ -873,7 +1014,7 @@ impl GenerateurC {
                         }
                         let obj_str = self.generer_expression(objet, classe_courante)?;
                         let classe_obj =
-                            analyse_semantique::inferer_classe_expr(objet, classe_courante, &self.env.types_vars)?;
+                            self.env.classe_de_expr(objet, classe_courante)?;
                         let nom_complet = format!("{}_{}", classe_obj, champ);
                         let args = if args_str.is_empty() {
                             format!("&{}", obj_str)
@@ -996,6 +1137,17 @@ impl GenerateurC {
             Expression::AccesTableau { tableau, index } => {
                 let tab = self.generer_expression(tableau, classe_courante)?;
                 let idx = self.generer_expression(index, classe_courante)?;
+                if let Expression::Ident(nom) = tableau.as_ref() {
+                    if let Some(type_elem) = self.env.types_listes.get(nom) {
+                        let getter = match type_elem.as_str() {
+                            "int" => "liste_get_int",
+                            "double" => "liste_get_double",
+                            "char*" => "liste_get_char_ptr",
+                            _ => "liste_get",
+                        };
+                        return Ok(format!("{}({}, {})", getter, tab, idx));
+                    }
+                }
                 Ok(format!("{}[{}]", tab, idx))
             }
             Expression::Liste(elements) => {
@@ -1025,28 +1177,34 @@ impl GenerateurC {
             Expression::ListeAjoute { liste, valeur } => {
                 let list = self.generer_expression(liste, classe_courante)?;
                 let val = self.generer_expression(valeur, classe_courante)?;
-                let mut type_val = analyse_semantique::inferer_type_cible(valeur);
-                type_val = type_val.trim_end_matches('*').to_string();
+                let type_val = analyse_semantique::inferer_type_cible(valeur);
 
                 if let Expression::Ident(nom) = liste.as_ref() {
                     self.env.types_listes.insert(nom.clone(), type_val.clone());
                 }
 
-                let func = match type_val.as_str() {
-                    "int" => "liste_ajoute_int",
-                    "double" => "liste_ajoute_double",
-                    "char*" => "liste_ajoute_char_ptr",
-                    _ => "liste_ajoute",
+                let (func, cast) = match type_val.as_str() {
+                    "int" => ("liste_ajoute_int", "int".to_string()),
+                    "double" => ("liste_ajoute_double", "double".to_string()),
+                    "char*" => ("liste_ajoute_char_ptr", "char*".to_string()),
+                    _ => ("liste_ajoute_int", "int".to_string()),
                 };
-                Ok(format!(
-                    "{}((void**)&{}, ({}){})",
-                    func, list, type_val, val
-                ))
+                Ok(format!("{}((void**)&{}, ({})({}))", func, list, cast, val))
             }
             Expression::ListeSupprime { liste, index } => {
                 let list = self.generer_expression(liste, classe_courante)?;
                 let idx = self.generer_expression(index, classe_courante)?;
-                Ok(format!("liste_supprime((void*){}, {})", list, idx))
+                let func = if let Expression::Ident(nom) = liste.as_ref() {
+                    match self.env.types_listes.get(nom).map(String::as_str) {
+                        Some("int") => "liste_supprime_int",
+                        Some("double") => "liste_supprime_double",
+                        Some("char*") => "liste_supprime_char_ptr",
+                        _ => "liste_supprime",
+                    }
+                } else {
+                    "liste_supprime"
+                };
+                Ok(format!("{}((void*){}, {})", func, list, idx))
             }
             Expression::Dictionnaire(paires) => {
                 if paires.is_empty() {
@@ -1109,10 +1267,19 @@ impl GenerateurC {
         self.temp_count += 1;
         let temp_nom = format!("_tmp{}", self.temp_count);
 
-        self.ligne(&format!("char {}[256];", temp_nom));
+        self.ligne(&format!("char {}_g[128];", temp_nom));
         self.ligne(&format!(
-            "sprintf({}, \"{} {}\", {}, {});",
-            temp_nom, fmt_g, fmt_d, g_val, d_val
+            "snprintf({}_g, sizeof({}_g), \"{}\", {});",
+            temp_nom, temp_nom, fmt_g, g_val
+        ));
+        self.ligne(&format!("char {}_d[128];", temp_nom));
+        self.ligne(&format!(
+            "snprintf({}_d, sizeof({}_d), \"{}\", {});",
+            temp_nom, temp_nom, fmt_d, d_val
+        ));
+        self.ligne(&format!(
+            "char* {} = lps_concat3({}_g, \" \", {}_d);",
+            temp_nom, temp_nom, temp_nom
         ));
 
         Ok(temp_nom)
@@ -1146,7 +1313,7 @@ mod tests {
     fn test_generer_fonction_simple() {
         let source = "fonc principal():\n    var x = 5 + 3\n    affiche(x)\n";
         let code_c = compiler_source(source);
-        assert!(code_c.contains("void main()"));
+        assert!(code_c.contains("int main()"));
         assert!(code_c.contains("int x = (5 + 3);"));
         assert!(code_c.contains("printf(\"%d\\n\", x);"));
     }
@@ -1204,6 +1371,16 @@ mod tests {
         let code_c = compiler_source(source);
         assert!(code_c.contains("liste_ajoute_int"));
         assert!(code_c.contains("liste_get_int"));
+    }
+
+    #[test]
+    fn test_parametre_texte_pointeur() {
+        let source = "fonc dire(nom: (texte)) -> (texte):\n    retour nom\nclasse A:\n    fonc dire(nom: (texte)) -> (texte):\n        retour nom\n";
+        let code_c = compiler_source(source);
+        assert!(code_c.contains("char* dire(char* nom);"));
+        assert!(code_c.contains("char* dire(char* nom) {"));
+        assert!(code_c.contains("char* A_dire(A* soi, char* nom);"));
+        assert!(code_c.contains("char* A_dire(A* soi, char* nom) {"));
     }
 
     #[test]

@@ -8,15 +8,15 @@ mod generateur_c;
 
 use analyseur_lexical::AnalyseurLexical;
 use analyseur_syntaxique::AnalyseurSyntaxique;
-use arbre_syntaxique::Programme;
+use arbre_syntaxique::{Import, Programme};
 use generateur::Generateur;
-use generateur_asm::GenerateurAsm;
+use generateur_asm::{GenerateurAsm, Plateforme};
 use generateur_c::GenerateurC;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Backend {
@@ -33,6 +33,7 @@ enum Action {
         backend: Backend,
         executer: bool,
         fichier: String,
+        cible: Plateforme,
     },
 }
 
@@ -57,30 +58,51 @@ fn analyser_args(args: &[String]) -> Result<Action, String> {
 
     let mut backend: Option<Backend> = None;
     let mut executer = false;
+    let mut cible = Plateforme::hote();
     let mut fichiers: Vec<String> = Vec::new();
+    let mut i = 1;
 
-    for arg in &args[1..] {
-        match arg.as_str() {
-            "--compile" | "--compile-c" | "-c" => {
+    while i < args.len() {
+        let arg = args[i].as_str();
+        match arg {
+            "--compile" | "--compile-c" | "--cc" | "-c" => {
                 if backend.is_some() && backend != Some(Backend::C) {
-                    return Err("Erreur : --compile-c et --compile-asm sont incompatibles".to_string());
+                    return Err(
+                        "Erreur : --compile-c (--cc) et --compile-asm (--casm) sont incompatibles"
+                            .to_string(),
+                    );
                 }
                 backend = Some(Backend::C);
             }
-            "--compile-asm" => {
+            "--compile-asm" | "--casm" => {
                 if backend.is_some() && backend != Some(Backend::Asm) {
-                    return Err("Erreur : --compile-c et --compile-asm sont incompatibles".to_string());
+                    return Err(
+                        "Erreur : --compile-c (--cc) et --compile-asm (--casm) sont incompatibles"
+                            .to_string(),
+                    );
                 }
                 backend = Some(Backend::Asm);
             }
             "--executer" | "-e" | "--run" | "-r" => executer = true,
+            "--cible" | "--target" => {
+                i += 1;
+                let valeur = args
+                    .get(i)
+                    .ok_or_else(|| "Erreur : --cible necessite une valeur (linux, macos, windows)".to_string())?;
+                cible = Plateforme::depuis_nom(valeur)?;
+            }
             "--aide" | "-h" | "--help" => return Ok(Action::Aide),
             "--version" | "-v" => return Ok(Action::Version),
+            autre if autre.starts_with("--cible=") || autre.starts_with("--target=") => {
+                let valeur = autre.split('=').nth(1).unwrap_or("");
+                cible = Plateforme::depuis_nom(valeur)?;
+            }
             autre if autre.starts_with('-') => {
                 return Err(format!("Option inconnue : {}", autre));
             }
             autre => fichiers.push(autre.to_string()),
         }
+        i += 1;
     }
 
     if fichiers.len() != 1 {
@@ -94,6 +116,7 @@ fn analyser_args(args: &[String]) -> Result<Action, String> {
         backend: backend.unwrap_or(Backend::C),
         executer,
         fichier: fichiers.remove(0),
+        cible,
     })
 }
 
@@ -113,11 +136,12 @@ fn main() -> Result<(), String> {
             backend,
             executer,
             fichier,
-        } => compiler(&fichier, backend, executer),
+            cible,
+        } => compiler(&fichier, backend, executer, cible),
     }
 }
 
-fn compiler(fichier: &str, backend: Backend, executer: bool) -> Result<(), String> {
+fn compiler(fichier: &str, backend: Backend, executer: bool, cible: Plateforme) -> Result<(), String> {
     if !fichier.ends_with(".lps") {
         return Err("Erreur : le fichier doit avoir l'extension .lps".to_string());
     }
@@ -144,12 +168,16 @@ fn compiler(fichier: &str, backend: Backend, executer: bool) -> Result<(), Strin
 
     let mut generateur: Box<dyn Generateur> = match backend {
         Backend::C => Box::new(GenerateurC::nouveau()),
-        Backend::Asm => Box::new(GenerateurAsm::nouveau()),
+        Backend::Asm => Box::new(GenerateurAsm::avec_plateforme(cible)),
     };
     let code = generateur.generer(&programme)?;
 
     let nom_base = fichier.trim_end_matches(".lps");
-    let fichier_exec = nom_base;
+    let fichier_exec = if backend == Backend::Asm {
+        format!("{}{}", nom_base, cible.extension_executable())
+    } else {
+        nom_base.to_string()
+    };
 
     match backend {
         Backend::C => {
@@ -158,7 +186,7 @@ fn compiler(fichier: &str, backend: Backend, executer: bool) -> Result<(), Strin
                 .map_err(|e| format!("Erreur : impossible d'ecrire le fichier C: {}", e))?;
             println!("Code C genere : {}", fichier_c);
             let statut = Command::new("gcc")
-                .args([&fichier_c, "-o", fichier_exec])
+                .args([&fichier_c, "-o", &fichier_exec])
                 .output()
                 .map_err(|e| format!("Erreur : gcc n'est pas installe ou inaccessible: {}", e))?;
             if !statut.status.success() {
@@ -172,21 +200,13 @@ fn compiler(fichier: &str, backend: Backend, executer: bool) -> Result<(), Strin
             fs::write(&fichier_s, &code)
                 .map_err(|e| format!("Erreur : impossible d'ecrire le fichier ASM: {}", e))?;
             println!("Code ASM genere : {}", fichier_s);
-            let statut_as = Command::new("as")
-                .args([&fichier_s, "-o", &fichier_o])
-                .output()
-                .map_err(|e| format!("Erreur : as n'est pas installe ou inaccessible: {}", e))?;
-            if !statut_as.status.success() {
-                let erreur = String::from_utf8_lossy(&statut_as.stderr);
-                return Err(format!("Erreur d'assemblage ASM:\n{}", erreur));
-            }
-            let statut_ld = Command::new("ld")
-                .args([&fichier_o, "-o", fichier_exec])
-                .output()
-                .map_err(|e| format!("Erreur : ld n'est pas installe ou inaccessible: {}", e))?;
-            if !statut_ld.status.success() {
-                let erreur = String::from_utf8_lossy(&statut_ld.stderr);
-                return Err(format!("Erreur d'edition de liens ASM:\n{}", erreur));
+            assembler_asm(&fichier_s, &fichier_o, &fichier_exec, cible)?;
+            if executer && cible != Plateforme::hote() {
+                return Err(format!(
+                    "Erreur : execution impossible en compilation croisee vers '{}' (cible : {})",
+                    cible.nom(),
+                    fichier_o
+                ));
             }
         }
     }
@@ -200,8 +220,14 @@ fn compiler(fichier: &str, backend: Backend, executer: bool) -> Result<(), Strin
         } else {
             format!("./{}", fichier_exec)
         };
-        let sortie = Command::new(chemin_exec)
-            .output()
+        let enfant = Command::new(chemin_exec)
+            .stdin(Stdio::inherit())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Erreur : impossible d'executer le programme: {}", e))?;
+        let sortie = enfant
+            .wait_with_output()
             .map_err(|e| format!("Erreur : impossible d'executer le programme: {}", e))?;
 
         print!("{}", String::from_utf8_lossy(&sortie.stdout));
@@ -213,35 +239,158 @@ fn compiler(fichier: &str, backend: Backend, executer: bool) -> Result<(), Strin
     Ok(())
 }
 
-fn resoudre_imports(
-    programme: &mut Programme,
+fn executer_outil(commande: &str, args: &[&str], etape: &str) -> Result<(), String> {
+    let sortie = Command::new(commande)
+        .args(args)
+        .output()
+        .map_err(|e| format!("Erreur : {} n'est pas installe ou inaccessible: {}", commande, e))?;
+    if !sortie.status.success() {
+        return Err(format!(
+            "Erreur {} :\n{}",
+            etape,
+            String::from_utf8_lossy(&sortie.stderr)
+        ));
+    }
+    Ok(())
+}
+
+fn assembler_asm(
+    fichier_s: &str,
+    fichier_o: &str,
+    fichier_exec: &str,
+    cible: Plateforme,
+) -> Result<(), String> {
+    let hote = Plateforme::hote();
+    let base = fichier_s.trim_end_matches(".s");
+    match (cible, hote) {
+        (Plateforme::Linux, Plateforme::Linux) => {
+            executer_outil("as", &[fichier_s, "-o", fichier_o], "d'assemblage ASM")?;
+            executer_outil(
+                "ld",
+                &[fichier_o, "-o", fichier_exec],
+                "d'edition de liens ASM",
+            )
+        }
+        (Plateforme::Linux, _) => {
+            executer_outil(
+                "clang",
+                &[
+                    "-target",
+                    "x86_64-unknown-linux-gnu",
+                    "-c",
+                    fichier_s,
+                    "-o",
+                    fichier_o,
+                ],
+                "d'assemblage ASM croise (Linux)",
+            )?;
+            println!(
+                "Objet ELF genere : {} (edition de liens sur Linux : as {}.s -o {}.o && ld {}.o -o {})",
+                fichier_o, base, base, base, base
+            );
+            Ok(())
+        }
+        (Plateforme::Macos, Plateforme::Macos) => executer_outil(
+            "clang",
+            &["-arch", "x86_64", fichier_s, "-o", fichier_exec],
+            "d'assemblage/edition de liens ASM (macOS)",
+        ),
+        (Plateforme::Macos, _) => {
+            executer_outil(
+                "clang",
+                &[
+                    "-target",
+                    "x86_64-apple-darwin",
+                    "-c",
+                    fichier_s,
+                    "-o",
+                    fichier_o,
+                ],
+                "d'assemblage ASM croise (macOS)",
+            )?;
+            println!(
+                "Objet Mach-O genere : {} (edition de liens sur macOS : clang -arch x86_64 {}.s -o {})",
+                fichier_o, base, fichier_exec
+            );
+            Ok(())
+        }
+        (Plateforme::Windows, Plateforme::Windows) => {
+            // On n'utilise pas le CRT : l'entree Lopos est directement `main`.
+            // lld-link comprend la section .drectve qui declare kernel32.lib.
+            executer_outil("clang", &["-c", fichier_s, "-o", fichier_o], "d'assemblage ASM (Windows)")?;
+            executer_outil(
+                "lld-link",
+                &[
+                    "/subsystem:console",
+                    "/machine:x64",
+                    "/entry:main",
+                    &format!("/out:{}", fichier_exec),
+                    fichier_o,
+                ],
+                "d'edition de liens ASM (Windows)",
+            )
+        }
+        (Plateforme::Windows, _) => {
+            executer_outil(
+                "clang",
+                &[
+                    "-target",
+                    "x86_64-windows-gnu",
+                    "-c",
+                    fichier_s,
+                    "-o",
+                    fichier_o,
+                ],
+                "d'assemblage ASM croise (Windows)",
+            )?;
+            println!(
+                "Objet COFF genere : {} (edition de liens sur Windows : clang -c {}.s -o {}.o && lld-link /entry:main /out:{} {}.o)",
+                fichier_o, base, base, fichier_exec, base
+            );
+            Ok(())
+        }
+    }
+}
+
+fn chemin_module(dossier: &str, module: &str) -> String {
+    let chemin = Path::new(dossier).join(module);
+    if module.ends_with(".lps") {
+        chemin.to_string_lossy().to_string()
+    } else {
+        format!("{}.lps", chemin.to_string_lossy())
+    }
+}
+
+fn ajouter_classe(programme: &mut Programme, classe: arbre_syntaxique::Classe) {
+    if !programme.classes.iter().any(|c| c.nom == classe.nom) {
+        programme.classes.push(classe);
+    }
+}
+
+fn ajouter_fonction(programme: &mut Programme, fonction: arbre_syntaxique::Fonction) {
+    if !programme.fonctions.iter().any(|f| f.nom == fonction.nom) {
+        programme.fonctions.push(fonction);
+    }
+}
+
+fn charger_module(
+    import: &Import,
     dossier: &str,
     deja_vu: &mut HashSet<String>,
-) -> Result<(), String> {
-    let imports = std::mem::take(&mut programme.imports);
+    cache: &mut HashMap<String, Programme>,
+) -> Result<String, String> {
+    let fichier_module = chemin_module(dossier, &import.module);
+    let chemin_canonical = Path::new(&fichier_module).canonicalize().map_err(|e| {
+        format!(
+            "Erreur : module '{}' introuvable (cherche: {}): {}",
+            import.module, fichier_module, e
+        )
+    })?;
+    let cle = chemin_canonical.to_string_lossy().to_string();
 
-    for import in imports {
-        let fichier_module = Path::new(dossier)
-            .join(&import.module)
-            .with_extension("lps")
-            .to_string_lossy()
-            .to_string();
+    deja_vu.insert(cle.clone());
 
-        let chemin_canonical = Path::new(&fichier_module)
-            .canonicalize()
-            .map_err(|e| {
-                format!(
-                    "Erreur : module '{}' introuvable (cherche: {}): {}",
-                    import.module, fichier_module, e
-                )
-            })?;
-        let chemin_str = chemin_canonical.to_string_lossy().to_string();
-
-        if deja_vu.contains(&chemin_str) {
-            continue;
-        }
-        deja_vu.insert(chemin_str);
-
+    if !cache.contains_key(&cle) {
         let source = fs::read_to_string(&fichier_module).map_err(|e| {
             format!(
                 "Erreur : impossible de lire le module '{}': {}",
@@ -252,26 +401,49 @@ fn resoudre_imports(
         let mut lexer = AnalyseurLexical::nouveau(&source);
         let jetons = lexer.analyser()?;
         let mut parser = AnalyseurSyntaxique::nouveau(jetons);
-        let mut module = parser.analyser()?;
+        let module = parser.analyser()?;
+        cache.insert(cle.clone(), module);
 
         let module_dossier = Path::new(&fichier_module)
             .parent()
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_else(|| ".".to_string());
-        resoudre_imports(&mut module, &module_dossier, deja_vu)?;
+        let mut module_resolu = cache.get(&cle).unwrap().clone();
+        resoudre_imports_avec_cache(&mut module_resolu, &module_dossier, deja_vu, cache)?;
+        cache.insert(cle.clone(), module_resolu);
+    }
+
+    Ok(cle)
+}
+
+fn resoudre_imports_avec_cache(
+    programme: &mut Programme,
+    dossier: &str,
+    deja_vu: &mut HashSet<String>,
+    cache: &mut HashMap<String, Programme>,
+) -> Result<(), String> {
+    let imports = std::mem::take(&mut programme.imports);
+
+    for import in imports {
+        let cle = charger_module(&import, dossier, deja_vu, cache)?;
+        let module = cache.get(&cle).unwrap();
 
         if import.symboles.is_empty() {
-            programme.classes.extend(module.classes);
-            programme.fonctions.extend(module.fonctions);
+            for classe in &module.classes {
+                ajouter_classe(programme, classe.clone());
+            }
+            for fonction in &module.fonctions {
+                ajouter_fonction(programme, fonction.clone());
+            }
         } else {
             for symbole in &import.symboles {
                 let mut trouve = false;
                 if let Some(classe) = module.classes.iter().find(|c| c.nom == *symbole) {
-                    programme.classes.push(classe.clone());
+                    ajouter_classe(programme, classe.clone());
                     trouve = true;
                 }
                 if let Some(fonc) = module.fonctions.iter().find(|f| f.nom == *symbole) {
-                    programme.fonctions.push(fonc.clone());
+                    ajouter_fonction(programme, fonc.clone());
                     trouve = true;
                 }
                 if !trouve {
@@ -287,12 +459,22 @@ fn resoudre_imports(
     Ok(())
 }
 
+fn resoudre_imports(
+    programme: &mut Programme,
+    dossier: &str,
+    deja_vu: &mut HashSet<String>,
+) -> Result<(), String> {
+    let mut cache = HashMap::new();
+    resoudre_imports_avec_cache(programme, dossier, deja_vu, &mut cache)
+}
+
 fn afficher_aide() {
     println!("Lopos - Compilateur de langage de programmation");
     println!("");
     println!("Utilisation :");
-    println!("  lopos --compile-c <fichier.lps>     Compile via le backend C (defaut, alias -c / --compile)");
-    println!("  lopos --compile-asm <fichier.lps>   Compile via le backend ASM x86-64");
+    println!("  lopos --compile-c <fichier.lps>     Compile via le backend C (defaut, alias --cc / -c / --compile)");
+    println!("  lopos --compile-asm <fichier.lps>   Compile via le backend ASM x86-64 (alias --casm)");
+    println!("  lopos --cible linux|macos|windows   Choix de l'OS cible du backend ASM (par defaut : OS hote)");
     println!("  lopos -e <fichier.lps>              Compile (C par defaut) et execute");
     println!("  lopos --compile-asm -e <fichier.lps> Compile en ASM et execute");
     println!("  lopos --init <nom-projet>           Initialise un nouveau projet Lopos");
@@ -302,6 +484,7 @@ fn afficher_aide() {
     println!("Exemples :");
     println!("  lopos mon_programme.lps");
     println!("  lopos --compile-asm mon_programme.lps");
+    println!("  lopos --compile-asm --cible macos mon_programme.lps");
     println!("  lopos -e mon_programme.lps");
 }
 
@@ -321,7 +504,32 @@ fn init_projet(nom: &str) -> Result<(), String> {
         .map_err(|e| format!("Erreur : impossible d'ecrire '{}': {}", fichier_lps, e))?;
 
     let contenu_makefile = format!(
-        "FICHIER := {stem} \\\n\nrun:\n\t@for f in $(FICHIER); do \\\n\t\tlopos -c $$f.lps; \\\n\t\trm -rf ./$$f.c; \\\n\tdone\n\nclear:\n\t@for f in $(FICHIER); do \\\n\t\trm -rf ./$$f; \\\n\tdone\n\ntest:\n\t@for f in $(FICHIER); do \\\n\t\t./$$f; \\\n\tdone\n",
+        "# FICHIER = points d'entree (contiennent principal), pas les modules importes.\n\
+FICHIER := {stem}\n\
+# MODULES = fichiers .lps importes (dependances de recompilation uniquement).\n\
+MODULES :=\n\
+# ASM_CIBLE peut valoir linux, macos ou windows (vide = OS hote).\n\
+ASM_CIBLE ?=\n\
+\n\
+build_c: $(MODULES)\n\
+\t@for f in $(FICHIER); do \\\n\
+\t\tlopos -c $$f.lps && rm -f ./$$f.c; \\\n\
+\tdone\n\
+\n\
+build_asm: $(MODULES)\n\
+\t@for f in $(FICHIER); do \\\n\
+\t\tlopos --compile-asm $(if $(ASM_CIBLE),--cible $(ASM_CIBLE),) $$f.lps && rm -f ./$$f.o ./$$f.s; \\\n\
+\tdone\n\
+\n\
+clear:\n\
+\t@for f in $(FICHIER); do \\\n\
+\t\trm -f ./$$f; \\\n\
+\tdone\n\
+\n\
+run:\n\
+\t@for f in $(FICHIER); do \\\n\
+\t\t./$$f; \\\n\
+\tdone\n",
         stem = stem
     );
     let fichier_makefile = format!("{}/Makefile", nom);
@@ -345,6 +553,7 @@ fn afficher_version() {
 mod tests {
     use super::*;
     use arbre_syntaxique::{Import, Programme};
+    use std::io::Write;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -451,6 +660,41 @@ fonc principal():
     }
 
     #[test]
+    fn test_resoudre_imports_mot_cle_importer() {
+        let dossier = dossier_test("import_importer");
+        fs::write(
+            dossier.join("mon fichier.lps"),
+            "fonc ma_fonction_1():\n    affiche(1)\n\nfonc ma_fonction_2():\n    affiche(2)\n\nclasse Saluer:\n    fonc dire():\n        affiche(\"salut\")\n",
+        )
+        .unwrap();
+
+        let source_all = "dans \"mon fichier\" importer _all\n";
+        let mut lexer = AnalyseurLexical::nouveau(source_all);
+        let mut parser = AnalyseurSyntaxique::nouveau(lexer.analyser().unwrap());
+        let mut prog = parser.analyser().unwrap();
+        resoudre_imports(&mut prog, dossier.to_str().unwrap(), &mut HashSet::new()).unwrap();
+        assert_eq!(prog.fonctions.len(), 2);
+        assert_eq!(prog.classes.len(), 1);
+
+        let source_sel = "dans \"mon fichier\" importer \"ma_fonction_1, ma_fonction_2\"\n";
+        let mut lexer = AnalyseurLexical::nouveau(source_sel);
+        let mut parser = AnalyseurSyntaxique::nouveau(lexer.analyser().unwrap());
+        let mut prog = parser.analyser().unwrap();
+        resoudre_imports(&mut prog, dossier.to_str().unwrap(), &mut HashSet::new()).unwrap();
+        assert_eq!(prog.fonctions.len(), 2);
+        assert!(prog.classes.is_empty());
+
+        let source_err = "dans \"mon fichier\" importer \"inexistant\"\n";
+        let mut lexer = AnalyseurLexical::nouveau(source_err);
+        let mut parser = AnalyseurSyntaxique::nouveau(lexer.analyser().unwrap());
+        let mut prog = parser.analyser().unwrap();
+        let err = resoudre_imports(&mut prog, dossier.to_str().unwrap(), &mut HashSet::new())
+            .unwrap_err();
+        assert!(err.contains("inexistant"), "message: {}", err);
+        fs::remove_dir_all(dossier).unwrap();
+    }
+
+    #[test]
     fn test_resoudre_imports_relatif_et_cycle() {
         let dossier = dossier_test("import_cycle");
         let sous = dossier.join("sous");
@@ -478,6 +722,63 @@ fonc principal():
     }
 
     #[test]
+    fn test_resoudre_imports_importer_chemins_et_cycles() {
+        let dossier = dossier_test("import_chemins");
+        let sous = dossier.join("sous");
+        fs::create_dir_all(&sous).unwrap();
+        fs::write(
+            sous.join("mon fichier.lps"),
+            "dans \"../racine\" importer \"f_racine\"\nfonc f1():\n    affiche(1)\n\nfonc f2():\n    affiche(2)\n",
+        )
+        .unwrap();
+        fs::write(
+            dossier.join("racine.lps"),
+            "dans \"sous/mon fichier\" importer \"f1\"\nfonc f_racine():\n    affiche(3)\n",
+        )
+        .unwrap();
+        fs::write(sous.join("mon.fichier.lps"), "fonc f_point():\n    affiche(4)\n").unwrap();
+
+        let mut prog = programme_avec_imports(vec![Import {
+            module: "sous/mon fichier".to_string(),
+            symboles: Vec::new(),
+        }]);
+        resoudre_imports(&mut prog, dossier.to_str().unwrap(), &mut HashSet::new()).unwrap();
+        let mut noms: Vec<&str> = prog.fonctions.iter().map(|f| f.nom.as_str()).collect();
+        noms.sort();
+        assert_eq!(noms, vec!["f1", "f2", "f_racine"]);
+
+        let mut prog_ext = programme_avec_imports(vec![Import {
+            module: "sous/mon fichier.lps".to_string(),
+            symboles: vec!["f1".to_string()],
+        }]);
+        resoudre_imports(&mut prog_ext, dossier.to_str().unwrap(), &mut HashSet::new()).unwrap();
+        assert_eq!(prog_ext.fonctions.len(), 1);
+        assert_eq!(prog_ext.fonctions[0].nom, "f1");
+
+        let mut prog_point = programme_avec_imports(vec![Import {
+            module: "sous/mon.fichier".to_string(),
+            symboles: Vec::new(),
+        }]);
+        resoudre_imports(&mut prog_point, dossier.to_str().unwrap(), &mut HashSet::new()).unwrap();
+        assert_eq!(prog_point.fonctions.len(), 1);
+        assert_eq!(prog_point.fonctions[0].nom, "f_point");
+
+        let mut prog_absent = programme_avec_imports(vec![Import {
+            module: "sous/inexistant".to_string(),
+            symboles: Vec::new(),
+        }]);
+        let err = resoudre_imports(
+            &mut prog_absent,
+            dossier.to_str().unwrap(),
+            &mut HashSet::new(),
+        )
+        .unwrap_err();
+        assert!(err.contains("introuvable"), "message: {}", err);
+
+        fs::remove_dir_all(dossier).unwrap();
+    }
+
+    #[test]
     fn test_init_projet() {
         let base = dossier_test("init");
         let projet = base.join("mon_projet");
@@ -488,9 +789,303 @@ fonc principal():
         assert!(lps.contains("fonc principal():"));
         assert!(lps.contains("Hello World !!!"));
         assert!(makefile.contains("FICHIER := mon_projet"));
-        assert!(makefile.contains("run:"));
+        assert!(makefile.contains("MODULES :="));
+        assert!(makefile.contains("build_c: $(MODULES)"));
+        assert!(makefile.contains("build_asm: $(MODULES)"));
+        assert!(makefile.contains("lopos -c $$f.lps && rm -f ./$$f.c;"));
+        assert!(makefile.contains(
+            "lopos --compile-asm $(if $(ASM_CIBLE),--cible $(ASM_CIBLE),) $$f.lps && rm -f ./$$f.o ./$$f.s;"
+        ));
         assert!(makefile.contains("clear:"));
-        assert!(makefile.contains("test:"));
+        assert!(makefile.contains("run:"));
+        assert!(!makefile.contains("rm -rf"));
+        assert!(!makefile.contains("test:"));
         fs::remove_dir_all(base).unwrap();
+    }
+
+    fn args(parts: &[&str]) -> Vec<String> {
+        std::iter::once("lopos")
+            .chain(parts.iter().copied())
+            .map(String::from)
+            .collect()
+    }
+
+    #[test]
+    fn test_cli_backend_par_defaut_et_alias() {
+        let attendu = Action::Compiler {
+            backend: Backend::C,
+            executer: false,
+            fichier: "prog.lps".to_string(),
+            cible: Plateforme::hote(),
+        };
+        assert_eq!(analyser_args(&args(&[])).unwrap(), Action::Aide);
+        assert_eq!(
+            analyser_args(&args(&["prog.lps"])).unwrap(),
+            attendu
+        );
+        assert_eq!(
+            analyser_args(&args(&["-c", "prog.lps"])).unwrap(),
+            attendu
+        );
+        assert_eq!(
+            analyser_args(&args(&["--compile-c", "prog.lps"])).unwrap(),
+            attendu
+        );
+        assert_eq!(
+            analyser_args(&args(&["--compile", "prog.lps"])).unwrap(),
+            attendu
+        );
+        assert_eq!(
+            analyser_args(&args(&["--cc", "prog.lps"])).unwrap(),
+            attendu
+        );
+    }
+
+    #[test]
+    fn test_cli_backend_asm_et_execution() {
+        let asm = Action::Compiler {
+            backend: Backend::Asm,
+            executer: false,
+            fichier: "prog.lps".to_string(),
+            cible: Plateforme::hote(),
+        };
+        let asm_exec = Action::Compiler {
+            backend: Backend::Asm,
+            executer: true,
+            fichier: "prog.lps".to_string(),
+            cible: Plateforme::hote(),
+        };
+        let c_exec = Action::Compiler {
+            backend: Backend::C,
+            executer: true,
+            fichier: "prog.lps".to_string(),
+            cible: Plateforme::hote(),
+        };
+        assert_eq!(
+            analyser_args(&args(&["--compile-asm", "prog.lps"])).unwrap(),
+            asm
+        );
+        assert_eq!(analyser_args(&args(&["--casm", "prog.lps"])).unwrap(), asm);
+        assert_eq!(
+            analyser_args(&args(&["--casm", "-e", "prog.lps"])).unwrap(),
+            asm_exec
+        );
+        assert_eq!(
+            analyser_args(&args(&["--compile-asm", "-e", "prog.lps"])).unwrap(),
+            asm_exec
+        );
+        assert_eq!(
+            analyser_args(&args(&["-e", "--compile-asm", "prog.lps"])).unwrap(),
+            asm_exec
+        );
+        assert_eq!(analyser_args(&args(&["-e", "prog.lps"])).unwrap(), c_exec);
+    }
+
+    #[test]
+    fn test_cli_conflits_et_fichiers_manquants() {
+        assert!(analyser_args(&args(&[
+            "--compile-c",
+            "--compile-asm",
+            "prog.lps"
+        ]))
+        .unwrap_err()
+        .contains("incompatibles"));
+        assert!(analyser_args(&args(&["--compile-asm", "-c", "prog.lps"]))
+            .unwrap_err()
+            .contains("incompatibles"));
+        assert!(analyser_args(&args(&["--cc", "--casm", "prog.lps"]))
+            .unwrap_err()
+            .contains("incompatibles"));
+        assert!(analyser_args(&args(&["--compile-asm"]))
+            .unwrap_err()
+            .contains("exactement un fichier"));
+        assert!(analyser_args(&args(&["a.lps", "b.lps"]))
+            .unwrap_err()
+            .contains("exactement un fichier"));
+        assert!(analyser_args(&args(&["--inconnu", "prog.lps"]))
+            .unwrap_err()
+            .contains("Option inconnue"));
+        assert!(analyser_args(&args(&["--init"]))
+            .unwrap_err()
+            .contains("nom de projet"));
+        assert_eq!(
+            analyser_args(&args(&["--version"])).unwrap(),
+            Action::Version
+        );
+        assert_eq!(
+            analyser_args(&args(&["--init", "demo_projet"])).unwrap(),
+            Action::Init("demo_projet".to_string())
+        );
+        assert!(compiler("inexistant.lps", Backend::C, false, Plateforme::hote())
+            .unwrap_err()
+            .contains("impossible de lire"));
+    }
+
+    fn compiler_et_executer(source: &str, nom: &str, backend: Backend, entree: &str) -> (String, i32) {
+        let dossier = dossier_test(nom);
+        let fichier = dossier.join(format!("{}.lps", nom));
+        fs::write(&fichier, source).unwrap();
+        compiler(fichier.to_str().unwrap(), backend, false, Plateforme::hote()).unwrap();
+        let executable = dossier.join(nom);
+        let mut enfant = Command::new(&executable)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        enfant
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(entree.as_bytes())
+            .unwrap();
+        let sortie = enfant.wait_with_output().unwrap();
+        let code = sortie.status.code().unwrap_or(-1);
+        let stdout = String::from_utf8_lossy(&sortie.stdout).to_string();
+        fs::remove_dir_all(dossier).unwrap();
+        (stdout, code)
+    }
+
+    fn normaliser_pointeurs(sortie: &str) -> Vec<String> {
+        sortie
+            .lines()
+            .map(|ligne| {
+                let octets = ligne.as_bytes();
+                if octets.len() == 1 && (octets[0] < 32 || octets[0] == b'*') {
+                    "<ptr>".to_string()
+                } else {
+                    ligne.to_string()
+                }
+            })
+            .collect()
+    }
+
+    fn verifier_parite(source: &str, nom: &str, entree: &str, normaliser: bool) {
+        let (sortie_c, code_c) = compiler_et_executer(source, nom, Backend::C, entree);
+        let (sortie_asm, code_asm) = compiler_et_executer(source, nom, Backend::Asm, entree);
+        assert_eq!(code_c, code_asm, "code de retour pour {}", nom);
+        if normaliser {
+            assert_eq!(
+                normaliser_pointeurs(&sortie_c),
+                normaliser_pointeurs(&sortie_asm),
+                "stdout pour {}",
+                nom
+            );
+        } else {
+            assert_eq!(sortie_c, sortie_asm, "stdout pour {}", nom);
+        }
+    }
+
+    #[test]
+    fn test_differentiel_c_asm_exemples() {
+        verifier_parite(include_str!("../demo.lps"), "demo", "test\n3.5\n", false);
+        verifier_parite(include_str!("../t1.lps"), "t1", "", false);
+        verifier_parite(
+            include_str!("../test_rpg_classe.lps"),
+            "test_rpg_classe",
+            "",
+            false,
+        );
+        verifier_parite(include_str!("../test_dict.lps"), "test_dict", "", false);
+        verifier_parite(include_str!("../test_dict2.lps"), "test_dict2", "", false);
+        verifier_parite(include_str!("../test_dict3.lps"), "test_dict3", "", false);
+        verifier_parite(
+            include_str!("../test_dict_valeur2.lps"),
+            "test_dict_valeur2",
+            "",
+            false,
+        );
+        verifier_parite(
+            include_str!("../test_dict_valeur.lps"),
+            "test_dict_valeur",
+            "",
+            true,
+        );
+    }
+
+    #[test]
+    fn test_differentiel_c_asm_parite_ast() {
+        let source = r#"
+classe Point:
+    x: (entier)
+    y: (entier)
+
+    fonc somme() -> (entier):
+        retour soi.x + soi.y
+
+fonc factorielle(n: (entier)) -> (entier):
+    si (n <= 1):
+        retour 1
+    retour n * factorielle(n - 1)
+
+fonc principal():
+    var p = Point { x: 3, y: 4 }
+    affiche(p.somme())
+    affiche(factorielle(5))
+    var tabv = [10, 20, 30]
+    tabv[1] = 25
+    affiche(tabv[1])
+
+    var x = 0
+    tantque (x < 5):
+        x += 1
+        si (x != 3):
+            affiche(x)
+
+    pour i dans range(0, 10):
+        si (i == 8):
+            quitter
+        affiche(i)
+
+    var d = {"a": 1, "b": 2}
+    d.cle("c") = 3
+    affiche(d.cle("c"))
+
+    var l = liste()
+    ajoute(l, 7)
+    ajoute(l, 8)
+    pour v dans l:
+        affiche(v)
+
+    var txt = "total=" + x
+    affiche(txt)
+    var prix: (decimal) = 2.5
+    affiche(prix + 1.25)
+"#;
+        verifier_parite(source, "ast_parite", "", false);
+    }
+
+    #[test]
+    fn test_import_importer_compilation_c_asm() {
+        let dossier = dossier_test("compil_importer");
+        let sous = dossier.join("sous dos");
+        fs::create_dir_all(&sous).unwrap();
+        fs::write(
+            sous.join("mon fichier.lps"),
+            "classe Saluer:\n    fonc dire() -> (texte):\n        retour \"salut\"\n\nfonc ma_fonction_1() -> (entier):\n    retour 10\n\nfonc ma_fonction_2() -> (entier):\n    retour 20\n",
+        )
+        .unwrap();
+        let source = r#"
+dans "sous dos/mon fichier" importer _all
+dans "sous dos/mon fichier" importer "ma_fonction_1"
+
+fonc principal():
+    affiche(ma_fonction_1())
+    affiche(ma_fonction_2())
+    var s = Saluer {}
+    affiche(s.dire())
+"#;
+        let fichier = dossier.join("prog.lps");
+        fs::write(&fichier, source).unwrap();
+        compiler(fichier.to_str().unwrap(), Backend::C, false, Plateforme::hote()).unwrap();
+        let sortie_c = Command::new(dossier.join("prog")).output().unwrap();
+        assert!(sortie_c.status.success());
+        compiler(fichier.to_str().unwrap(), Backend::Asm, false, Plateforme::hote()).unwrap();
+        let sortie_asm = Command::new(dossier.join("prog")).output().unwrap();
+        assert!(sortie_asm.status.success());
+        assert_eq!(sortie_c.stdout, sortie_asm.stdout);
+        let sortie = String::from_utf8_lossy(&sortie_c.stdout);
+        assert_eq!(sortie, "10\n20\nsalut\n");
+        fs::remove_dir_all(dossier).unwrap();
     }
 }

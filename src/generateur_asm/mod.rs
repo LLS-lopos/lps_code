@@ -3,7 +3,10 @@ use crate::arbre_syntaxique::*;
 use crate::generateur::Generateur;
 use std::collections::HashMap;
 
+mod plateforme;
 mod runtime;
+
+pub use plateforme::Plateforme;
 
 const REGISTRES_ARG: [&str; 6] = ["rdi", "rsi", "rdx", "rcx", "r8", "r9"];
 
@@ -17,6 +20,7 @@ pub struct GenerateurAsm {
     donnees: String,
     chaines: Vec<(String, String)>,
     env: EnvironnementTypes,
+    types_listes: HashMap<String, String>,
     classes: HashMap<String, Vec<Champ>>,
     signatures: HashMap<String, Signature>,
     offsets: HashMap<String, usize>,
@@ -26,15 +30,22 @@ pub struct GenerateurAsm {
     continue_labels: Vec<String>,
     compteur: usize,
     prochain_offset: usize,
+    plateforme: Plateforme,
 }
 
 impl GenerateurAsm {
+    #[allow(dead_code)]
     pub fn nouveau() -> Self {
+        Self::avec_plateforme(Plateforme::hote())
+    }
+
+    pub fn avec_plateforme(plateforme: Plateforme) -> Self {
         Self {
             code: String::new(),
             donnees: String::new(),
             chaines: Vec::new(),
             env: EnvironnementTypes::nouveau(),
+            types_listes: HashMap::new(),
             classes: HashMap::new(),
             signatures: HashMap::new(),
             offsets: HashMap::new(),
@@ -44,6 +55,7 @@ impl GenerateurAsm {
             continue_labels: Vec::new(),
             compteur: 0,
             prochain_offset: 0,
+            plateforme,
         }
     }
 
@@ -79,6 +91,29 @@ impl GenerateurAsm {
             .get(nom)
             .copied()
             .ok_or_else(|| format!("Variable '{}' inconnue", nom))
+    }
+
+    fn noter_liste(&mut self, nom: &str, type_elem: String) {
+        if self.types_listes.get(nom).map_or(true, |t| t == "void*") {
+            self.types_listes.insert(nom.to_string(), type_elem.clone());
+            self.env.types_listes.insert(nom.to_string(), type_elem);
+        }
+    }
+
+    fn type_liste(&self, expr: &Expression) -> String {
+        match expr {
+            Expression::Liste(elems) => elems
+                .first()
+                .map(|e| self.env.inferer_type(e))
+                .unwrap_or_else(|| "int".to_string()),
+            Expression::Ident(nom) => self
+                .types_listes
+                .get(nom)
+                .filter(|t| t.as_str() != "void*")
+                .cloned()
+                .unwrap_or_else(|| "int".to_string()),
+            _ => "int".to_string(),
+        }
     }
 
     fn chaine_litterale(&mut self, valeur: &str) -> String {
@@ -177,7 +212,8 @@ impl GenerateurAsm {
         corps: &[Instruction],
         classe: Option<&Classe>,
     ) -> Result<(), String> {
-        self.env.effacer();
+        self.env.effacer_locaux();
+        self.types_listes.clear();
         self.offsets.clear();
         self.prochain_offset = 0;
         self.classe_courante = classe.map(|c| c.nom.clone());
@@ -273,11 +309,9 @@ impl GenerateurAsm {
 
         let (nom_fonction, args): (String, Vec<Expression>) =
             if let Expression::AccesChamp { objet, champ } = appele.as_ref() {
-                let classe = analyse_semantique::inferer_classe_expr(
-                    objet,
-                    self.classe_courante_ast().as_ref(),
-                    &self.env.types_vars,
-                )?;
+                let classe = self
+                    .env
+                    .classe_de_expr(objet, self.classe_courante_ast().as_ref())?;
                 let mut liste = vec![objet.as_ref().clone()];
                 liste.extend(arguments.iter().cloned());
                 (format!("{}_{}", classe.trim_end_matches('*'), champ), liste)
@@ -302,6 +336,10 @@ impl GenerateurAsm {
                 return Ok(());
             }
             ("ajoute", 2) => {
+                if let Expression::Ident(nom) = &args[0] {
+                    let type_val = self.env.inferer_type(&args[1]);
+                    self.noter_liste(nom, type_val);
+                }
                 self.evaluer(&args[0])?;
                 self.push_reg("rax");
                 self.evaluer(&args[1])?;
@@ -387,11 +425,18 @@ impl GenerateurAsm {
                         return Ok(());
                     }
                 }
-                let double_ = self.env.inferer_type(gauche) == "double"
-                    || self.env.inferer_type(droite) == "double";
+                let tg = self.env.inferer_type(gauche);
+                let td = self.env.inferer_type(droite);
+                let double_ = tg == "double" || td == "double";
                 self.evaluer(gauche)?;
+                if double_ && tg != "double" {
+                    self.ligne("    cvtsi2sd xmm0, rax\n    movq rax, xmm0");
+                }
                 self.push_reg("rax");
                 self.evaluer(droite)?;
+                if double_ && td != "double" {
+                    self.ligne("    cvtsi2sd xmm0, rax\n    movq rax, xmm0");
+                }
                 self.pop_reg("rcx");
                 self.ligne("    xchg rax, rcx");
                 if double_ && !matches!(op, OperateurBinaire::Et | OperateurBinaire::Ou) {
@@ -490,11 +535,9 @@ impl GenerateurAsm {
                 return Err("range() hors d'une boucle pour".to_string());
             }
             Expression::AccesChamp { objet, champ } => {
-                let classe = analyse_semantique::inferer_classe_expr(
-                    objet,
-                    self.classe_courante_ast().as_ref(),
-                    &self.env.types_vars,
-                )?;
+                let classe = self
+                    .env
+                    .classe_de_expr(objet, self.classe_courante_ast().as_ref())?;
                 let offset = self.offset_champ(&classe, champ)?;
                 self.evaluer(objet)?;
                 self.ligne(&format!("    mov rax, [rax+{}]", offset));
@@ -516,7 +559,7 @@ impl GenerateurAsm {
                 }
                 self.pop_reg("rax");
             }
-            Expression::Tableau(elements) | Expression::Liste(elements) => {
+            Expression::Tableau(elements) => {
                 self.ligne(&format!(
                     "    mov rdi, {}\n    call rt_alloc",
                     (elements.len() * 8).max(8)
@@ -531,20 +574,56 @@ impl GenerateurAsm {
                 }
                 self.pop_reg("rax");
             }
+            Expression::Liste(elements) => {
+                self.ligne("    call rt_liste_creer");
+                self.push_reg("rax");
+                for element in elements {
+                    self.ligne("    mov rax, [r12]");
+                    self.push_reg("rax");
+                    self.evaluer(element)?;
+                    self.pop_reg("rdi");
+                    self.ligne("    mov rsi, rax");
+                    self.ligne("    call rt_liste_ajoute");
+                }
+                self.pop_reg("rax");
+            }
             Expression::TableauTyped(_) => self.ligne("    xor eax, eax"),
             Expression::AccesTableau { tableau, index } => {
-                self.evaluer(tableau)?;
-                self.push_reg("rax");
-                self.evaluer(index)?;
-                self.pop_reg("rcx");
-                self.pop_reg("rax");
-                self.ligne("    mov rax, [rax+rcx*8]");
+                let liste_type = if let Expression::Ident(nom) = tableau.as_ref() {
+                    self.types_listes.get(nom).cloned()
+                } else {
+                    None
+                };
+                if let Some(type_elem) = liste_type {
+                    self.evaluer(tableau)?;
+                    self.push_reg("rax");
+                    self.evaluer(index)?;
+                    self.pop_reg("rdi");
+                    self.ligne("    mov rsi, rax");
+                    let getter = match type_elem.as_str() {
+                        "int" => "rt_liste_get_i64",
+                        "double" => "rt_liste_get_f64",
+                        "char*" => "rt_liste_get_str",
+                        _ => "rt_liste_get",
+                    };
+                    self.ligne(&format!("    call {}", getter));
+                } else {
+                    self.evaluer(tableau)?;
+                    self.push_reg("rax");
+                    self.evaluer(index)?;
+                    self.pop_reg("rcx");
+                    self.ligne("    mov rax, [rcx+rax*8]");
+                }
             }
             Expression::ListeTaille(expr) => {
                 self.evaluer(expr)?;
                 self.ligne("    mov rdi, rax\n    call rt_liste_taille");
             }
             Expression::ListeAjoute { liste, valeur } => {
+                if let Expression::Ident(nom) = liste.as_ref() {
+                    let type_val = self.env.inferer_type(valeur);
+                    self.noter_liste(nom, type_val);
+                }
                 self.evaluer(liste)?;
                 self.push_reg("rax");
                 self.evaluer(valeur)?;
@@ -590,6 +669,14 @@ impl GenerateurAsm {
                 if matches!(valeur, Expression::Appel { appele, .. } if matches!(appele.as_ref(), Expression::Ident(n) if n == "dictionnaire"))
                 {
                     self.env.types_dicts.insert(nom.clone(), "int".to_string());
+                }
+                if let Expression::Liste(elems) = valeur {
+                    let type_elem = elems
+                        .first()
+                        .map(|e| self.env.inferer_type(e))
+                        .unwrap_or_else(|| "void*".to_string());
+                    self.types_listes.insert(nom.clone(), type_elem.clone());
+                    self.env.types_listes.insert(nom.clone(), type_elem);
                 }
                 self.evaluer(valeur)?;
                 self.ligne(&format!("    mov [rbp-{}], rax", offset));
@@ -688,11 +775,17 @@ impl GenerateurAsm {
                 let offset = self.offset_de(nom)?;
                 let label = self.chaine_litterale(&format!("{}: ", prompt));
                 self.ligne(&format!("    lea rdi, [rip+{}]", label));
-                self.ligne("    call rt_print_cstr");
-                self.ligne("    lea rdi, [rip+rt_in_buf]");
-                self.ligne("    mov rsi, 256");
-                self.ligne("    call rt_read_line");
+                self.ligne("    call rt_strlen");
+                self.ligne("    mov rsi, rax");
+                self.ligne(&format!("    lea rdi, [rip+{}]", label));
+                self.ligne("    call rt_write");
                 if *est_nombre {
+                    self.ligne("    lea rdi, [rip+rt_str_nl]");
+                    self.ligne("    mov rsi, 1");
+                    self.ligne("    call rt_write");
+                    self.ligne("    lea rdi, [rip+rt_in_buf]");
+                    self.ligne("    mov rsi, 256");
+                    self.ligne("    call rt_read_line");
                     let est_entier = matches!(type_, Some(Type::Entier));
                     self.ligne("    lea rdi, [rip+rt_in_buf]");
                     if est_entier {
@@ -704,8 +797,7 @@ impl GenerateurAsm {
                     let type_c = if est_entier { "int" } else { "double" };
                     self.env.types_vars.insert(nom.clone(), type_c.to_string());
                 } else {
-                    self.ligne("    lea rdi, [rip+rt_in_buf]");
-                    self.ligne("    call rt_strdup");
+                    self.ligne("    call rt_read_line_dyn");
                     self.ligne(&format!("    mov [rbp-{}], rax", offset));
                     self.env.types_vars.insert(nom.clone(), "char*".to_string());
                 }
@@ -815,13 +907,7 @@ impl GenerateurAsm {
                 self.evaluer(iterable)?;
                 self.ligne(&format!("    mov [rbp-{}], rax", liste_offset));
                 self.ligne(&format!("    mov qword ptr [rbp-{}], 0", idx_offset));
-                let type_elem = match iterable.as_ref() {
-                    Expression::Liste(elems) => elems
-                        .first()
-                        .map(|e| self.env.inferer_type(e))
-                        .unwrap_or_else(|| "int".to_string()),
-                    _ => "int".to_string(),
-                };
+                let type_elem = self.type_liste(iterable);
                 self.env.types_vars.insert(var.clone(), type_elem);
                 self.ligne(&format!("{}:", label_debut));
                 self.ligne(&format!("    mov rdi, [rbp-{}]", liste_offset));
@@ -863,6 +949,9 @@ impl Generateur for GenerateurAsm {
         self.code.clear();
         self.donnees.clear();
         self.chaines.clear();
+        self.env.effacer();
+        self.env.construire_env(programme);
+        self.types_listes.clear();
         self.compteur = 0;
 
         for classe in &programme.classes {
@@ -887,7 +976,7 @@ impl Generateur for GenerateurAsm {
             }
         }
 
-        runtime::emettre_runtime(&mut self.code);
+        runtime::emettre_runtime(&mut self.code, self.plateforme);
         for classe in &programme.classes {
             for methode in &classe.methodes {
                 self.generer_fonction(
@@ -902,11 +991,157 @@ impl Generateur for GenerateurAsm {
             self.generer_fonction(&fonction.nom, &fonction.parametres, &fonction.corps, None)?;
         }
 
-        self.donnees.push_str(".section .rodata\n");
+        self.donnees.push_str(self.plateforme.section_const());
+        self.donnees.push('\n');
         for (label, valeur) in &self.chaines {
             self.donnees.push_str(&format!("{}:\n    .asciz \"{}\"\n", label, valeur));
         }
-        runtime::emettre_donnees(&mut self.donnees);
-        Ok(format!("{}{}", self.code, self.donnees))
+        runtime::emettre_donnees(&mut self.donnees, self.plateforme);
+        let assemblage = format!("{}{}", self.code, self.donnees);
+        match self.plateforme {
+            Plateforme::Macos => Ok(prefixer_symboles_macho(&assemblage)),
+            Plateforme::Linux | Plateforme::Windows => Ok(assemblage),
+        }
+    }
+}
+
+/// Sur Mach-O, tous les symboles externes et globaux sont prefixes par `_`.
+/// Les etiquettes locales (`.L_*`) et les symboles d'import deja prefixes
+/// (`_write`, `__imp_*`) ne sont pas touches ; le contenu des chaines non plus.
+fn prefixer_symboles_macho(assemblage: &str) -> String {
+    let mut globaux = std::collections::HashSet::new();
+    for ligne in assemblage.lines() {
+        if let Some(nom) = ligne.split(':').next() {
+            if !nom.is_empty()
+                && nom.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                && nom
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
+                globaux.insert(nom.to_string());
+            }
+        }
+    }
+
+    let mut sortie = String::with_capacity(assemblage.len() + globaux.len() * 2);
+    let mut en_chaine = false;
+    let mut echappement = false;
+    let mut ident = String::new();
+    let mut flux = assemblage.chars().peekable();
+
+    while let Some(c) = flux.next() {
+        if en_chaine {
+            sortie.push(c);
+            if echappement {
+                echappement = false;
+            } else if c == '\\' {
+                echappement = true;
+            } else if c == '"' {
+                en_chaine = false;
+            }
+            continue;
+        }
+        if c == '"' {
+            en_chaine = true;
+            sortie.push(c);
+            continue;
+        }
+        if c.is_ascii_alphanumeric() || c == '_' {
+            ident.push(c);
+            continue;
+        }
+        if !ident.is_empty() {
+            if globaux.contains(&ident) {
+                sortie.push('_');
+            }
+            sortie.push_str(&ident);
+            ident.clear();
+        }
+        sortie.push(c);
+    }
+    if !ident.is_empty() {
+        if globaux.contains(&ident) {
+            sortie.push('_');
+        }
+        sortie.push_str(&ident);
+    }
+    sortie
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::analyseur_lexical::AnalyseurLexical;
+    use crate::analyseur_syntaxique::AnalyseurSyntaxique;
+
+    fn compiler_source(source: &str) -> String {
+        let mut lexer = AnalyseurLexical::nouveau(source);
+        let jetons = lexer.analyser().unwrap();
+        let mut parser = AnalyseurSyntaxique::nouveau(jetons);
+        let programme = parser.analyser().unwrap();
+        let mut generateur = GenerateurAsm::nouveau();
+        generateur.generer(&programme).unwrap()
+    }
+
+    #[test]
+    fn test_generer_programme_simple() {
+        let code = compiler_source("fonc principal():\n    affiche(42)\n");
+        assert!(code.contains(".intel_syntax noprefix"));
+        assert!(code.contains("_start:"));
+        assert!(code.contains("principal:"));
+        assert!(code.contains("call principal"));
+        assert!(code.contains("mov eax, 60"));
+        assert!(code.contains("call rt_print_i64"));
+    }
+
+    #[test]
+    fn test_generer_classe_et_methode() {
+        let source = "classe Compteur:\n    valeur: (entier)\n\n    fonc incrementer() -> (entier):\n        soi.valeur = soi.valeur + 1\n        retour soi.valeur\n\nfonc principal():\n    var c = Compteur { valeur: 0 }\n    affiche(c.incrementer())\n";
+        let code = compiler_source(source);
+        assert!(code.contains("Compteur_incrementer:"));
+        assert!(code.contains("call rt_alloc"));
+        assert!(code.contains("mov [rdi+0], rax"));
+        assert!(code.contains("mov rax, [rax+0]"));
+    }
+
+    #[test]
+    fn test_generer_liste_dynamique() {
+        let source = "fonc principal():\n    var l = liste()\n    ajoute(l, 1)\n    pour x dans l:\n        affiche(x)\n";
+        let code = compiler_source(source);
+        assert!(code.contains("call rt_liste_creer"));
+        assert!(code.contains("call rt_liste_ajoute"));
+        assert!(code.contains("call rt_liste_taille"));
+        assert!(code.contains("call rt_liste_get"));
+    }
+
+    #[test]
+    fn test_generer_dictionnaire() {
+        let source = "fonc principal():\n    var d = {\"un\": 1}\n    affiche(d.cle(\"un\"))\n    affiche(d.valeur())\n";
+        let code = compiler_source(source);
+        assert!(code.contains("call rt_dict_creer"));
+        assert!(code.contains("call rt_dict_set"));
+        assert!(code.contains("call rt_dict_get"));
+        assert!(code.contains("call rt_dict_valeurs"));
+    }
+
+    #[test]
+    fn test_generer_controles() {
+        let source = "fonc principal():\n    var i = 0\n    tantque (i < 10):\n        i += 1\n        si (i == 5):\n            quitter\n    affiche(i)\n";
+        let code = compiler_source(source);
+        assert!(code.contains(".L_while_debut_"));
+        assert!(code.contains(".L_si_fin_"));
+        assert!(code.contains("jmp .L_while_fin_"));
+    }
+
+    #[test]
+    fn test_erreur_trop_de_parametres() {
+        let source = "fonc f(a: (entier), b: (entier), c: (entier), d: (entier), e: (entier), f: (entier), g: (entier)):\n    affiche(a)\n";
+        let mut lexer = AnalyseurLexical::nouveau(source);
+        let jetons = lexer.analyser().unwrap();
+        let mut parser = AnalyseurSyntaxique::nouveau(jetons);
+        let programme = parser.analyser().unwrap();
+        let mut generateur = GenerateurAsm::nouveau();
+        let err = generateur.generer(&programme).unwrap_err();
+        assert!(err.contains("Trop de parametres"), "message: {}", err);
     }
 }

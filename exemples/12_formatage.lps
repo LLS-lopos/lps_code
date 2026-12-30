@@ -1,0 +1,7 @@
+# Formatage de sortie : concatenation de texte et de nombres, retour(), tab()
+
+fonc principal():
+    affiche("total=" + 42)
+    affiche("prix=" + 2.5)
+    affiche("col1" + tab() + "col2")
+    affiche("ligne1" + retour() + "ligne2")

@@ -19,6 +19,8 @@ pub enum TypeJeton {
     Dans,
     Quitter,
     Import,
+    Importer,
+    Tout,
     Dictionnaire,
     Vrai,
     Faux,

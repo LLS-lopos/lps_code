@@ -1,0 +1,25 @@
+# Conditions : si / sinon (condition) / sinon / alors
+
+fonc principal():
+    var age = 16
+
+    si (age >= 18):
+        affiche("majeur")
+    sinon (age < 10):
+        affiche("enfant")
+    alors:
+        affiche("ados")
+
+    var note = 14
+    si (note >= 16):
+        affiche("mention bien")
+    sinon (note >= 12):
+        affiche("mention assez bien")
+    sinon:
+        affiche("mention passable")
+
+    var actif = vrai
+    si (actif):
+        affiche("actif")
+    sinon:
+        affiche("inactif")

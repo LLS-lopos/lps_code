@@ -1,0 +1,30 @@
+# Listes dynamiques : creation, ajout, taille, iteration, indexage, suppression
+
+fonc principal():
+    var nombres = liste()
+    ajoute(nombres, 1)
+    ajoute(nombres, 2)
+    ajoute(nombres, 3)
+
+    affiche(taille(nombres))
+    affiche(nombres[0])
+    pour n dans nombres:
+        affiche(n)
+    supprime(nombres, 0)
+    affiche(taille(nombres))
+    pour n dans nombres:
+        affiche(n)
+
+    var mots = liste()
+    ajoute(mots, "alpha")
+    ajoute(mots, "beta")
+    pour mot dans mots:
+        affiche(mot)
+    affiche(mots[1])
+
+    var decimaux = liste()
+    ajoute(decimaux, 1.5)
+    ajoute(decimaux, 2.5)
+    affiche(decimaux[0])
+    pour d dans decimaux:
+        affiche(d)

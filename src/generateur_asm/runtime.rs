@@ -1,18 +1,10 @@
-pub fn emettre_runtime(sortie: &mut String) {
+use super::plateforme::Plateforme;
+
+pub fn emettre_runtime(sortie: &mut String, plateforme: Plateforme) {
+    sortie.push_str(".intel_syntax noprefix\n");
+    emettre_entree(sortie, plateforme);
     sortie.push_str(
-        r#".intel_syntax noprefix
-.globl _start
-
-_start:
-    and rsp, -16
-    lea r12, [rip+eval_stack_top]
-    lea rax, [rip+heap_start]
-    mov [rip+heap_current], rax
-    call principal
-    mov rdi, rax
-    mov eax, 60
-    syscall
-
+        r#"
 rt_alloc:
     mov rax, rdi
     add rax, 15
@@ -32,14 +24,6 @@ rt_strlen:
     inc rax
     jmp .L_strlen_loop
 .L_strlen_fin:
-    ret
-
-rt_write:
-    mov rdx, rsi
-    mov rsi, rdi
-    mov edi, 1
-    mov eax, 1
-    syscall
     ret
 
 rt_strcmp:
@@ -275,20 +259,134 @@ rt_concat_ss:
     ret
 
 rt_read_line:
-    mov rdx, rsi
-    mov rsi, rdi
+    push rbp
+    mov rbp, rsp
+    and rsp, -16
+    sub rsp, 16
+    mov [rbp-8], rdi
+    lea r9, [rsi-1]
+    mov [rbp-16], r9
+    xor r8, r8
+.L_read_loop:
+    cmp r8, [rbp-16]
+    jge .L_read_fin
+    mov rax, [rip+rt_in_pos]
+    cmp rax, [rip+rt_in_len]
+    jb .L_read_take
+    mov rdx, 256
+    lea rsi, [rip+rt_stdin_buf]
     xor edi, edi
-    xor eax, eax
-    syscall
-    mov rcx, rax
-    test rcx, rcx
+    call rt_sys_read
+    test rax, rax
     jz .L_read_fin
-    cmp byte ptr [rsi+rcx-1], 10
-    jne .L_read_fin
-    dec rcx
+    mov [rip+rt_in_len], rax
+    mov qword ptr [rip+rt_in_pos], 0
+    jmp .L_read_loop
+.L_read_take:
+    mov rax, [rip+rt_in_pos]
+    inc qword ptr [rip+rt_in_pos]
+    lea rcx, [rip+rt_stdin_buf]
+    mov dl, [rcx+rax]
+    cmp dl, 10
+    je .L_read_fin
+    mov rcx, [rbp-8]
+    mov [rcx+r8], dl
+    inc r8
+    jmp .L_read_loop
 .L_read_fin:
-    mov byte ptr [rsi+rcx], 0
-    mov rax, rcx
+    mov rcx, [rbp-8]
+    mov byte ptr [rcx+r8], 0
+    mov rax, r8
+    mov rsp, rbp
+    pop rbp
+    ret
+
+rt_memcpy:
+    test rdx, rdx
+    jz .L_memcpy_fin
+.L_memcpy_loop:
+    mov cl, [rsi]
+    mov [rdi], cl
+    inc rdi
+    inc rsi
+    dec rdx
+    jnz .L_memcpy_loop
+.L_memcpy_fin:
+    ret
+
+rt_realloc:
+    push rbp
+    mov rbp, rsp
+    and rsp, -16
+    sub rsp, 32
+    mov [rbp-8], rdi
+    mov [rbp-16], rsi
+    mov [rbp-24], rdx
+    mov rdi, rsi
+    call rt_alloc
+    mov [rbp-32], rax
+    mov rdi, rax
+    mov rsi, [rbp-8]
+    mov rdx, [rbp-24]
+    call rt_memcpy
+    mov rax, [rbp-32]
+    mov rsp, rbp
+    pop rbp
+    ret
+
+rt_read_line_dyn:
+    push rbp
+    mov rbp, rsp
+    and rsp, -16
+    sub rsp, 32
+    mov qword ptr [rbp-8], 64
+    mov qword ptr [rbp-16], 0
+    mov rdi, 64
+    call rt_alloc
+    mov [rbp-24], rax
+.L_rld_loop:
+    mov rax, [rip+rt_in_pos]
+    cmp rax, [rip+rt_in_len]
+    jb .L_rld_take
+    mov rdx, 256
+    lea rsi, [rip+rt_stdin_buf]
+    xor edi, edi
+    call rt_sys_read
+    test rax, rax
+    jz .L_rld_fin
+    mov [rip+rt_in_len], rax
+    mov qword ptr [rip+rt_in_pos], 0
+    jmp .L_rld_loop
+.L_rld_take:
+    mov rax, [rip+rt_in_pos]
+    inc qword ptr [rip+rt_in_pos]
+    lea rcx, [rip+rt_stdin_buf]
+    mov dl, [rcx+rax]
+    cmp dl, 10
+    je .L_rld_fin
+    mov r8, [rbp-16]
+    lea r9, [r8+1]
+    cmp r9, [rbp-8]
+    jb .L_rld_store
+    mov rdi, [rbp-24]
+    mov rsi, [rbp-8]
+    shl rsi, 1
+    mov [rbp-8], rsi
+    mov rdx, r8
+    call rt_realloc
+    mov [rbp-24], rax
+.L_rld_store:
+    mov rdi, [rbp-24]
+    mov [rdi+r8], dl
+    mov [rbp-16], r9
+    jmp .L_rld_loop
+.L_rld_fin:
+    mov rdi, [rbp-24]
+    mov r8, [rbp-16]
+    mov byte ptr [rdi+r8], 0
+    mov rax, rdi
+    mov rsp, rbp
+    pop rbp
     ret
 
 rt_parse_i64:
@@ -325,8 +423,9 @@ rt_parse_f64:
     mov rbp, rsp
     and rsp, -16
     sub rsp, 16
-    xorpd xmm2, xmm2
-    movsd xmm3, [rip+rt_const_ten]
+    mov [rbp-8], rdi
+    xor r8, r8
+    xor r9, r9
     xor ecx, ecx
     mov dl, [rdi]
     cmp dl, '-'
@@ -339,40 +438,44 @@ rt_parse_f64:
     jb .L_parse_f_after_int
     cmp dl, '9'
     ja .L_parse_f_after_int
-    mulsd xmm2, xmm3
+    imul r8, r8, 10
     movzx eax, dl
     sub eax, '0'
-    cvtsi2sd xmm0, eax
-    addsd xmm2, xmm0
+    add r8, rax
     inc rdi
     jmp .L_parse_f_int
 .L_parse_f_after_int:
     cmp dl, '.'
     jne .L_parse_f_fin
     inc rdi
-    movsd xmm4, [rip+rt_const_tenth]
 .L_parse_f_frac:
     mov dl, [rdi]
     cmp dl, '0'
     jb .L_parse_f_fin
     cmp dl, '9'
     ja .L_parse_f_fin
+    imul r8, r8, 10
     movzx eax, dl
     sub eax, '0'
-    cvtsi2sd xmm0, eax
-    mulsd xmm0, xmm4
-    addsd xmm2, xmm0
-    mulsd xmm4, xmm3
+    add r8, rax
+    inc r9
     inc rdi
     jmp .L_parse_f_frac
 .L_parse_f_fin:
+    cvtsi2sd xmm0, r8
+    cmp r9, 15
+    ja .L_parse_f_clamp
+    lea rax, [rip+rt_pow10]
+    movsd xmm1, [rax+r9*8]
+    divsd xmm0, xmm1
+.L_parse_f_clamp:
     test ecx, ecx
     jz .L_parse_f_ret
     mov rax, 0x8000000000000000
-    movq xmm0, rax
-    xorpd xmm2, xmm0
+    movq xmm1, rax
+    xorpd xmm0, xmm1
 .L_parse_f_ret:
-    movq rax, xmm2
+    movq rax, xmm0
     mov rsp, rbp
     pop rbp
     ret
@@ -401,6 +504,21 @@ rt_liste_taille:
     ret
 
 rt_liste_get:
+    mov rax, [rdi+16]
+    mov rax, [rax+rsi*8]
+    ret
+
+rt_liste_get_i64:
+    mov rax, [rdi+16]
+    mov rax, [rax+rsi*8]
+    ret
+
+rt_liste_get_f64:
+    mov rax, [rdi+16]
+    mov rax, [rax+rsi*8]
+    ret
+
+rt_liste_get_str:
     mov rax, [rdi+16]
     mov rax, [rax+rsi*8]
     ret
@@ -450,18 +568,22 @@ rt_liste_ajoute:
 
 rt_liste_supprime:
     mov rdx, [rdi]
+    test rsi, rsi
+    js .L_liste_sup_fin
     cmp rsi, rdx
     jge .L_liste_sup_fin
     mov rax, [rdi+16]
 .L_liste_sup_loop:
-    cmp rsi, rdx
-    jge .L_liste_sup_fin
-    mov rcx, [rax+rsi*8+8]
-    mov [rax+rsi*8], rcx
+    lea rcx, [rdx-1]
+    cmp rsi, rcx
+    jge .L_liste_sup_done
+    mov r8, [rax+rsi*8+8]
+    mov [rax+rsi*8], r8
     inc rsi
     jmp .L_liste_sup_loop
-.L_liste_sup_fin:
+.L_liste_sup_done:
     dec qword ptr [rdi]
+.L_liste_sup_fin:
     ret
 
 rt_dict_creer:
@@ -637,35 +759,145 @@ rt_dict_valeurs:
 
 "#,
     );
+    emettre_sys(sortie, plateforme);
 }
 
-pub fn emettre_donnees(sortie: &mut String) {
+/// Point d'entree : le runtime Lopos ne retourne jamais (ExitProcess / _exit /
+/// syscall exit), donc aucun registre non volatil de l'ABI hote n'a a etre restaure.
+fn emettre_entree(sortie: &mut String, plateforme: Plateforme) {
+    sortie.push_str(&format!(".globl {}\n\n{}:\n", plateforme.entree(), plateforme.entree()));
     sortie.push_str(
-        r#".section .rodata
-rt_str_nl:
-    .asciz "\n"
-rt_str_null:
-    .asciz "(nul)"
-rt_const_ten:
-    .long 0, 0x40240000
-rt_const_tenth:
-    .long 0, 0x3fb99999
-
-.section .bss
-.align 16
-eval_stack_bottom:
-    .space 8388608
-eval_stack_top:
-heap_start:
-    .space 16777216
-heap_current:
-    .space 8
-rt_num_buf:
-    .space 64
-rt_in_buf:
-    .space 256
-
-.section .note.GNU-stack,"",@progbits
-"#,
+        "    and rsp, -16\n\
+         \x20   lea r12, [rip+eval_stack_top]\n\
+         \x20   lea rax, [rip+heap_start]\n\
+         \x20   mov [rip+heap_current], rax\n\
+         \x20   call principal\n",
     );
+    match plateforme {
+        Plateforme::Linux => sortie.push_str("    mov rdi, rax\n    mov eax, 60\n    syscall\n\n"),
+        Plateforme::Macos => sortie.push_str("    mov rdi, rax\n    call _exit\n\n"),
+        Plateforme::Windows => {
+            sortie.push_str("    mov ecx, eax\n    call qword ptr [rip+__imp_ExitProcess]\n\n")
+        }
+    }
+}
+
+/// Couche systeme : entree/sortie et terminaison pour chaque OS.
+/// Les fonctions internes `rt_write` et `rt_sys_read` gardent la convention
+/// interne Lopos (rdi, rsi, rdx ; resultat dans rax).
+fn emettre_sys(sortie: &mut String, plateforme: Plateforme) {
+    match plateforme {
+        Plateforme::Linux => {
+            sortie.push_str(
+                "rt_write:\n\
+                 \x20   mov rdx, rsi\n\
+                 \x20   mov rsi, rdi\n\
+                 \x20   mov edi, 1\n\
+                 \x20   mov eax, 1\n\
+                 \x20   syscall\n\
+                 \x20   ret\n\n\
+                 rt_sys_read:\n\
+                 \x20   mov eax, 0\n\
+                 \x20   syscall\n\
+                 \x20   ret\n\n",
+            );
+        }
+        Plateforme::Macos => {
+            // libSystem (SysV AMD64) : adapter la convention interne
+            // (pointeur, longueur) vers write(fd, pointeur, longueur).
+            sortie.push_str(
+                "rt_write:\n\
+                 \x20   mov rdx, rsi\n\
+                 \x20   mov rsi, rdi\n\
+                 \x20   mov edi, 1\n\
+                 \x20   jmp _write\n\n\
+                 rt_sys_read:\n    jmp _read\n\n",
+            );
+        }
+        Plateforme::Windows => {
+            // Win64 ABI : rcx, rdx, r8, r9 + 32 octets d'ombre, rdi/rsi non volatils.
+            // Trame de 72 octets (rsp%16==0 avant chaque call) :
+            // [rsp+0..31] ombre, [rsp+32] 5e argument, [rsp+40] nb d'octets,
+            // [rsp+48] rdi sauvegarde, [rsp+56] rsi sauvegarde, [rsp+64] rdx sauvegarde.
+            sortie.push_str(
+                "rt_write:\n\
+                 \x20   sub rsp, 72\n\
+                 \x20   mov [rsp+48], rdi\n\
+                 \x20   mov [rsp+56], rsi\n\
+                 \x20   mov [rsp+64], rdx\n\
+                 \x20   mov ecx, -11\n\
+                 \x20   call qword ptr [rip+__imp_GetStdHandle]\n\
+                 \x20   mov rcx, rax\n\
+                 \x20   mov rdx, [rsp+56]\n\
+                 \x20   mov r8, [rsp+64]\n\
+                 \x20   mov qword ptr [rsp+32], 0\n\
+                 \x20   lea r9, [rsp+40]\n\
+                 \x20   call qword ptr [rip+__imp_WriteFile]\n\
+                 \x20   mov rax, [rsp+40]\n\
+                 \x20   jmp .L_rt_write_fin\n\
+                 .L_rt_write_fin:\n\
+                 \x20   mov rdi, [rsp+48]\n\
+                 \x20   mov rsi, [rsp+56]\n\
+                 \x20   mov rdx, [rsp+64]\n\
+                 \x20   add rsp, 72\n\
+                 \x20   ret\n\n\
+                 rt_sys_read:\n\
+                 \x20   sub rsp, 72\n\
+                 \x20   mov [rsp+48], rdi\n\
+                 \x20   mov [rsp+56], rsi\n\
+                 \x20   mov [rsp+64], rdx\n\
+                 \x20   cmp edi, 0\n\
+                 \x20   jne .L_rt_read_err\n\
+                 \x20   mov ecx, -10\n\
+                 \x20   call qword ptr [rip+__imp_GetStdHandle]\n\
+                 \x20   mov rcx, rax\n\
+                 \x20   mov rdx, [rsp+56]\n\
+                 \x20   mov r8, [rsp+64]\n\
+                 \x20   mov qword ptr [rsp+32], 0\n\
+                 \x20   lea r9, [rsp+40]\n\
+                 \x20   call qword ptr [rip+__imp_ReadFile]\n\
+                 \x20   mov rax, [rsp+40]\n\
+                 \x20   jmp .L_rt_read_fin\n\
+                 .L_rt_read_err:\n\
+                 \x20   xor eax, eax\n\
+                 .L_rt_read_fin:\n\
+                 \x20   mov rdi, [rsp+48]\n\
+                 \x20   mov rsi, [rsp+56]\n\
+                 \x20   mov rdx, [rsp+64]\n\
+                 \x20   add rsp, 72\n\
+                 \x20   ret\n\n",
+            );
+        }
+    }
+}
+
+pub fn emettre_donnees(sortie: &mut String, plateforme: Plateforme) {
+    sortie.push_str(plateforme.section_const());
+    sortie.push_str(
+        "\nrt_str_nl:\n    .asciz \"\\n\"\n\
+         rt_str_null:\n    .asciz \"(null)\"\n\
+         rt_const_ten:\n    .long 0, 0x40240000\n\
+         rt_const_tenth:\n    .long 0, 0x3fb99999\n\
+         rt_pow10:\n    .double 1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15\n\n",
+    );
+    sortie.push_str(plateforme.section_bss());
+    sortie.push_str(
+        "\n.align 16\n\
+         eval_stack_bottom:\n    .space 8388608\n\
+         eval_stack_top:\n\
+         heap_start:\n    .space 16777216\n\
+         heap_current:\n    .space 8\n\
+         rt_num_buf:\n    .space 64\n\
+         rt_in_buf:\n    .space 256\n\
+         rt_stdin_buf:\n    .space 256\n\
+         rt_in_pos:\n    .space 8\n\
+         rt_in_len:\n    .space 8\n\n",
+    );
+    if plateforme == Plateforme::Windows {
+        sortie.push_str(".section .drectve\n    .asciz \" -defaultlib:kernel32.lib \"\n");
+    }
+    if let Some(note) = plateforme.note_stack() {
+        sortie.push_str(note);
+        sortie.push('\n');
+    }
 }

@@ -1,0 +1,51 @@
+# Classes, champs, methodes, soi, passage d'objets en argument
+
+classe Compteur:
+    valeur: (entier)
+    proprietaire: (texte)
+
+    fonc incrementer() -> (entier):
+        soi.valeur += 1
+        retour soi.valeur
+
+    fonc decrementer(pas: (entier)) -> (entier):
+        soi.valeur -= pas
+        retour soi.valeur
+
+    fonc ajuster(delta: (entier), code: (entier), actif: (booleen)):
+        si (actif):
+            soi.valeur += delta
+            affiche("code " + code + " ajuste a " + soi.valeur)
+
+    fonc lire() -> (entier):
+        retour soi.valeur
+
+classe Personne:
+    nom: (texte)
+
+    fonc saluer() -> (texte):
+        retour "Bonjour, " + soi.nom
+
+    fonc presenter(mention: (texte)) -> (texte):
+        retour soi.nom + " (" + mention + ")"
+
+    # soi + 4 parametres = 5 registres (dans la limite ASM de 6)
+    fonc donner_bonus(obj: (Compteur), points: (entier), code: (entier), rare: (booleen)) -> (entier):
+        si (rare):
+            obj.valeur += points
+            affiche("bonus " + code + " +" + points)
+        retour obj.valeur
+
+fonc principal():
+    var c = Compteur { valeur: 0, proprietaire: "principal" }
+    affiche(c.proprietaire)
+    affiche(c.incrementer())
+    affiche(c.decrementer(3))
+    c.ajuster(10, 1, vrai)
+    affiche(c.lire())
+
+    var alice = Personne { nom: "Alice" }
+    affiche(alice.saluer())
+    affiche(alice.presenter("joueur"))
+    affiche(alice.donner_bonus(c, 5, 7, vrai))
+    affiche(alice.donner_bonus(c, 100, 8, faux))

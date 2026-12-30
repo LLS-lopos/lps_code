@@ -341,10 +341,14 @@ impl AnalyseurLexical {
                     count = 0;
                 }
                 Some('#') => {
-                    while pos_temp < self.source.len()
-                        && self.source[pos_temp..].chars().next() != Some('\n')
-                    {
-                        pos_temp += 1;
+                    while pos_temp < self.source.len() {
+                        let Some(c) = self.source[pos_temp..].chars().next() else {
+                            break;
+                        };
+                        if c == '\n' {
+                            break;
+                        }
+                        pos_temp += c.len_utf8();
                     }
                     if pos_temp < self.source.len() {
                         pos_temp += 1;
@@ -459,6 +463,8 @@ impl AnalyseurLexical {
             "dans" => TypeJeton::Dans,
             "quitter" => TypeJeton::Quitter,
             "import" => TypeJeton::Import,
+            "importer" => TypeJeton::Importer,
+            "_all" => TypeJeton::Tout,
             "dictionnaire" => TypeJeton::Dictionnaire,
             "tableau" => TypeJeton::Tableau,
             "liste" => TypeJeton::Liste,
@@ -468,6 +474,7 @@ impl AnalyseurLexical {
             "supprime" => TypeJeton::Supprime,
             "et" => TypeJeton::Et,
             "ou" => TypeJeton::Ou,
+            "non" => TypeJeton::Non,
             "est" => TypeJeton::DoubleEgal,
             "nestpas" => TypeJeton::Different,
             "vrai" => TypeJeton::Vrai,
@@ -626,5 +633,31 @@ mod tests {
         assert_eq!(jetons[0].type_, TypeJeton::Ident("a".to_string()));
         assert_eq!(jetons[1].type_, TypeJeton::Divise);
         assert_eq!(jetons[2].type_, TypeJeton::Ident("b".to_string()));
+    }
+
+    #[test]
+    fn test_mots_cles_import_importer() {
+        let source = "dans \"mon fichier\" importer _all";
+        let mut lexer = AnalyseurLexical::nouveau(source);
+        let jetons = lexer.analyser().unwrap();
+
+        assert_eq!(jetons[0].type_, TypeJeton::Dans);
+        assert_eq!(jetons[1].type_, TypeJeton::LitTexte("mon fichier".to_string()));
+        assert_eq!(jetons[2].type_, TypeJeton::Importer);
+        assert_eq!(jetons[3].type_, TypeJeton::Tout);
+    }
+
+    #[test]
+    fn test_commentaire_utf8() {
+        let source = "# Commentaire accentue : éàü\nfonc principal():\n    affiche(1)\n";
+        let jetons = AnalyseurLexical::nouveau(source).analyser().unwrap();
+        assert_eq!(jetons[0].type_, TypeJeton::Fonc);
+    }
+
+    #[test]
+    fn test_mot_cle_non() {
+        let jetons = AnalyseurLexical::nouveau("non vrai").analyser().unwrap();
+        assert_eq!(jetons[0].type_, TypeJeton::Non);
+        assert_eq!(jetons[1].type_, TypeJeton::Vrai);
     }
 }

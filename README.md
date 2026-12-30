@@ -2,7 +2,7 @@
 
 ## Présentation
 
-Lopos est un langage de programmation orienté objet construit avec rust et compilé via du code C. Il offre une syntaxe claire en français avec des blocs définis par l'indentation (style Python).
+Lopos est un langage de programmation orienté objet construit avec Rust, avec deux backends de compilation : C (`gcc`, défaut) et assembleur x86-64 multi-plateforme. Il offre une syntaxe claire en français avec des blocs définis par l'indentation (style Python).
 
 ## Structure du projet
 
@@ -15,11 +15,14 @@ Lopos/lps_code/
 ├── README.md                          # Ce fichier
 ├── CONTEXTE.md                       # Notes techniques du projet
 └── src/
-    ├── main.rs                       # CLI
+    ├── main.rs                       # CLI (frontend commun + dispatch backend)
     ├── analyseur_lexical/            # Lexer
     ├── analyseur_syntaxique/         # Parseur
+    ├── analyse_semantique/           # Inférence de types partagée
     ├── arbre_syntaxique/            # AST
-    └── generateur_c/                # Générateur C
+    ├── generateur/                  # Trait Generateur
+    ├── generateur_c/                # Backend C
+    └── generateur_asm/              # Backend ASM x86-64 multi-plateforme
 ```
 
 ## Installation
@@ -27,11 +30,14 @@ Lopos/lps_code/
 ### Prérequis
 
 - **Rust** (cargo)
-- **GCC ou Clang**
+- **GCC ou Clang** (backend C, défaut)
+- **as/ld ou Clang** pour le backend ASM x86-64 (Linux, macOS ou Windows)
 
 ```bash
 rustc --version
 gcc --version
+as --version
+ld --version
 ```
 
 ### Compiler le compilateur
@@ -46,9 +52,11 @@ cargo build --release
 ### Commandes
 
 ```bash
-lopos -c <fichier.lps>      # Compile en executable C
-lopos -e <fichier.lps>       # Compile et execute directement
-lopos --init <nom-projet>    # Initialise un nouveau projet Lopos
+lopos --compile-c <fichier.lps>      # Compile via C (defaut, alias --cc / -c)
+lopos --compile-asm <fichier.lps>    # Compile via ASM x86-64 (alias --casm)
+lopos -e <fichier.lps>               # Compile en C et execute
+lopos --compile-asm -e <fichier.lps> # Compile en ASM et execute
+lopos --init <nom-projet>            # Initialise un nouveau projet Lopos
 lopos --aide                 # Affiche l'aide
 lopos --version              # Affiche la version
 ```
@@ -155,6 +163,7 @@ alors:
 | `-=` | Soustraction et affectation |
 | `*=` | Multiplication et affectation |
 | `/=` | Division et affectation |
+| `%=` | Modulo et affectation |
 | `==`, `est` | Égalité |
 | `!=`, `nestpas` | Différence |
 | `<` | Plus petit |
@@ -235,18 +244,20 @@ var d: (dictionnaire(texte, entier)) = {}
 ### Imports de modules
 
 ```lps
-# Import total du module math.lps
-import (math)
+# Syntaxe avec importer (chemin entre guillemets, extension .lps implicite)
+dans "mon fichier" importer _all
+dans "mon fichier" importer "ma_fonction_1, ma_fonction_2"
 
-# Import sélectif de symboles spécifiques
+# Syntaxe historique
+import (math)
 dans (math) import (addition, Compteur)
 
-# Chemins relatifs
-import (sous_dossier/mon_module)
+# Chemins relatifs (sous-dossiers et ../)
+dans "sous_dossier/mon_module" importer _all
 import (../bib/utils)
 ```
 
-Les imports sont résolus avant la génération C, relativement au dossier du fichier qui les déclare. Les modules déjà résolus ne sont inclus qu'une fois (les cycles sont donc tolérés).
+`_all` importe toutes les classes et fonctions du module ; une chaîne de symboles séparés par des virgules n'importe que les symboles demandés (une erreur est retournée si l'un d'eux est introuvable). Le chemin est résolu relativement au fichier courant (l'extension `.lps` est ajoutée si absente, les espaces, sous-dossiers et `../` sont supportés). Les imports sont résolus avant la génération, une seule fois par module (les cycles sont donc tolérés).
 
 ### Formatage
 
@@ -259,14 +270,43 @@ affiche("Colonne1" + tab() + "Colonne2")  // Texte avec tabulation
 
 ### Pipeline
 
+Le frontend (lexer → parseur → résolution des imports) est commun aux deux backends.
+Le backend choisi génère `<nom>.c` (compilé par `gcc`) ou `<nom>.s` (assemblé et lié avec les outils de la plateforme) ; dans les deux cas l'exécutable produit est `<nom>`.
+
 ```bash
-# Compiler
-lopos -c mon_programme.lps
+# Backend C (par défaut)
+lopos --compile-c mon_programme.lps
+./mon_programme
+
+# Backend ASM x86-64
+lopos --compile-asm mon_programme.lps
 ./mon_programme
 
 # Compiler et exécuter
 lopos -e mon_programme.lps
+lopos --compile-asm -e mon_programme.lps
 ```
+
+**Backend ASM x86-64 :** Linux, macOS et Windows sont pris en charge. Le runtime utilise les syscalls Linux, `libSystem` sur macOS et `kernel32` (`ReadFile`/`WriteFile`/`ExitProcess`) sur Windows. Le code assembleur est généré pour l'OS hôte par défaut ; une cible explicite peut être demandée avec `--cible linux|macos|windows` (l'assemblage croisé produit un fichier objet, l'édition de liens finale doit alors être faite avec les outils de la cible). Il n'y a pas de FFI Lopos externe. Les limites restantes sont au plus 6 paramètres/arguments par fonction, pas de `modulo` sur `decimal`, et l'affichage d'un pointeur brut (liste/dictionnaire via `affiche(d.valeur())`) dépend de l'allocateur. Les opérations mixtes `entier`/`decimal` sont promues automatiquement vers `decimal`, et les listes typées (`int`, `double`, `char*`) supportent l'indexage `l[i]`, `pour ... dans` et `supprime()` de façon identique sur les deux backends.
+
+Exemples :
+
+```bash
+lopos --compile-asm programme.lps
+lopos --compile-asm --cible macos programme.lps
+lopos --compile-asm --cible windows programme.lps
+```
+
+### Projet généré par `--init`
+
+`lopos --init <nom-projet>` crée `<nom>/<nom>.lps` et un `Makefile` avec :
+
+- `FICHIER := <nom>` — points d'entrée (contenant `principal()`) à compiler ;
+- `MODULES :=` — fichiers `.lps` importés, déclarés comme dépendances de `build_c` / `build_asm` ;
+- `ASM_CIBLE ?=` — cible ASM optionnelle (`linux`, `macos` ou `windows`) ;
+- cibles `build_c`, `build_asm`, `clear`, `run` (`lopos ... && rm -f ...` pour conserver les fichiers générés en cas d'erreur de compilation).
+
+Un module importé (par ex. `classes.lps`) se met dans `MODULES`, pas dans `FICHIER`.
 
 ## Exemple complet
 
@@ -388,6 +428,8 @@ cargo test
 | `-=` | Soustraction et affectation |
 | `*=` | Multiplication et affectation |
 | `/=` | Division et affectation |
+| `%=` | Modulo et affectation |
+| `non` | NON logique |
 | `tableau` | Type tableau statique |
 | `liste` | Créer une liste dynamique |
 | `dictionnaire` | Créer un dictionnaire ou type dictionnaire |
@@ -399,11 +441,11 @@ cargo test
 | `retour` | Caractère retour à la ligne (`\n`) |
 | `tab` | Caractère tabulation (`\t`) |
 | `import` | Importer un module entier |
-| `dans` | Import sélectif depuis un module |
+| `dans`, `importer`, `_all` | Import total ou sélectif depuis un module (`dans "fichier" importer _all` / `"sym1, sym2"`) |
 
 ## Limites connues
 
-- **Imports** : les classes et fonctions importées sont fusionnées dans un espace de noms unique ; les collisions de noms ne sont pas détectées (la dernière définition l'emporte dans le C généré). Seules les classes et fonctions de premier niveau sont importables, pas les variables globales ni les alias.
+- **Imports** : les classes et fonctions importées sont fusionnées dans un espace de noms unique (les doublons de même nom sont ignorés, les collisions entre définitions distinctes ne sont pas détectées). Seules les classes et fonctions de premier niveau sont importables, pas les variables globales ni les alias.
 - **Dictionnaires** : pas de vérification statique des types de clés/valeurs ; le type de valeur est fixé par la première entrée et les clés doivent être des chaînes. `.valeur()` retourne une liste dynamique typée selon le type de valeur mémorisé.
 - **Erreurs** : le parseur indique ligne/colonne, mais plusieurs erreurs du générateur C et de la résolution d'imports sont des messages textuels sans position source.
 - **Mémoire** : les chaînes, listes et dictionnaires générés ne sont pas libérés explicitement (pas de `free` sur les données allouées).

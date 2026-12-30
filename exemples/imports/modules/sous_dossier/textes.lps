@@ -1,0 +1,4 @@
+# Module dans un sous-dossier
+
+fonc entourer(n: (entier)) -> (texte):
+    retour "[" + n + "]"

@@ -1,0 +1,34 @@
+# Declaration de variables : inference et annotation de type
+# Types primitifs : entier, decimal, texte, booleen
+# Commentaire avec accents UTF-8 : é, à, ü
+
+fonc principal():
+    # Inference de type
+    var ent = 42
+    var dec = 3.5
+    var txt = "Lopos"
+    var ok = vrai
+    var neg = faux
+
+    affiche(ent)
+    affiche(dec)
+    affiche(txt)
+    affiche(ok)
+    affiche(neg)
+
+    # Annotation explicite entre parentheses
+    var a: (entier) = 10
+    var b: (decimal) = 2.25
+    var c: (texte) = "typé"
+    var d: (booleen) = vrai
+
+    affiche(a)
+    affiche(b)
+    affiche(c)
+    affiche(d)
+
+    # Reaffectation
+    a = 99
+    txt = "nouveau texte"
+    affiche(a)
+    affiche(txt)

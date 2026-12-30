@@ -1,0 +1,10 @@
+# Module dont le nom contient un espace
+
+fonc multiplier(a: (entier), b: (entier)) -> (entier):
+    retour a * b
+
+classe Boite:
+    valeur: (entier)
+
+    fonc lire() -> (entier):
+        retour soi.valeur

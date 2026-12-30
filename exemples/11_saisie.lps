@@ -1,0 +1,12 @@
+# Saisie utilisateur : saisie() -> texte, saisie_nombre() -> decimal ou entier
+# Execution : echo -e "Alice\n20\n3.5\n" | lopos -e exemples/11_saisie.lps
+
+fonc principal():
+    var nom = saisie("Votre nom")
+    affiche("Bonjour " + nom)
+
+    var age: (entier) = saisie_nombre("Votre age")
+    affiche("age=" + age)
+
+    var prix: (decimal) = saisie_nombre("Votre prix")
+    affiche(prix + 0.5)

@@ -3,19 +3,24 @@
 ## Commandes rapides
 
 ```bash
-cargo build --release          # Compiler le compilateur
-lopos -c fichier.lps         # Compiler en executable
-lopos -e fichier.lps        # Compiler et executer
-cargo test                   # Lancer les tests (20+)
+cargo build --release                 # Compiler le compilateur
+lopos --compile-c fichier.lps         # Compiler via C (defaut, alias --cc / -c)
+lopos --compile-asm fichier.lps       # Compiler via ASM x86-64 (alias --casm)
+lopos -e fichier.lps                  # Compiler (C) et executer
+lopos --compile-asm -e fichier.lps    # Compiler (ASM) et executer
+cargo test                            # Lancer les tests (44)
 ```
 
 ## Structure du projet
 
-- `src/main.rs` - Point d'entrée CLI
+- `src/main.rs` - Point d'entrée CLI (frontend commun + dispatch backend)
 - `src/analyseur_lexical/` - Analyseur lexical (tokens)
 - `src/analyseur_syntaxique/` - Parseur
+- `src/analyse_semantique/` - Inférence de types partagée (`EnvironnementTypes`)
 - `src/arbre_syntaxique/` - Définitions AST
-- `src/generateur_c/` - Générateur de code C (logique principale)
+- `src/generateur/` - Trait `Generateur`
+- `src/generateur_c/` - Backend C
+- `src/generateur_asm/` - Backend ASM x86-64 multi-plateforme + runtime natif
 
 ## Gotchas critiques
 
@@ -53,6 +58,21 @@ cargo test                   # Lancer les tests (20+)
 - Ne pas utiliser `%s` directement dans `format!` - Rust l'interprète comme un placeholder
 - Toujours utiliser cette astuce de remplacement pour générer le format printf correct
 
+**Backend ASM (`src/generateur_asm/`) :**
+- `GenerateurAsm` implémente `Generateur` ; `main.rs` instancie `GenerateurC` ou `GenerateurAsm` via `Box<dyn Generateur>`.
+- `_start` → `principal` → syscall `exit` ; `r12` est la pile d'évaluation (8 Mo en `.bss`), `rbp` les slots locaux de 8 octets ; frame alignée sur 16.
+- SysV AMD64 : 6 arguments max (`rdi..r9`), `rax` résultat, f64 via `xmm0`/`xmm1` (bits dans un slot de 8 octets) ; classes par pointeur avec offsets de 8 octets.
+- Runtime natif (`runtime.rs`) : `rt_alloc`, `rt_write`, `rt_read_line` (ligne par ligne), `rt_strlen`/`rt_strcmp`/`rt_strcpy`/`rt_strdup`, `rt_print_i64`/`rt_print_f64`/`rt_print_cstr`, `rt_parse_i64`/`rt_parse_f64`, `rt_concat_ss`, `rt_liste_*`, `rt_dict_*`; syscalls Linux, `libSystem` macOS et `kernel32` Windows.
+- `liste()` et `[a, b]` utilisent la structure dynamique `{taille, capacite, donnees*}` ; `types_listes` suit le type des éléments pour `pour ... dans` et `affiche`.
+- Limites : ASM x86-64 Linux/macOS/Windows, pas de FFI, pas de modulo sur `decimal`, max 6 paramètres ; `affiche()` sur une liste ou `d.valeur()` affiche les octets bruts du pointeur (parité non garantie entre backends).
+- `--cible linux|macos|windows` sélectionne la plateforme ASM ; par défaut la plateforme hôte est utilisée. En compilation croisée, l'assembleur produit un objet (`.o`) et l'édition de liens finale est faite sur la plateforme cible.
+- Promotions `int` → `double` (`cvtsi2sd`) dans les opérations mixtes côté ASM ; `types_listes` est synchronisé avec `env.types_listes` pour l'indexage `l[i]` et `pour ... dans`.
+- Pour la parité C/ASM, `main` côté C retourne `0` explicitement et `Saisie` enregistre le type réel de la variable (`int`/`double`/`char*`).
+
+**Imports (`src/main.rs`, `src/analyseur_syntaxique/`) :**
+- Syntaxes supportées : `import (module)`, `dans (module) import (sym1, sym2)`, `dans "mon fichier" importer _all`, `dans "mon fichier" importer "sym1, sym2"`.
+- `resoudre_imports` met en cache les modules par chemin canonique (cycles tolérés) et déduplique les symboles par nom ; `.lps` est ajouté si absent, le chemin est relatif au fichier déclarant.
+
 ## Workflow de test
 
 1. Compiler : `cargo build --release`
@@ -65,6 +85,8 @@ cargo test                   # Lancer les tests (20+)
 - `demo.lps` - fonctionnalités complètes (classes, fibonacci, premiers, saisie)
 - `test_rpg_classe.lps` - logique de jeu RPG
 - `t1.lps` - appels de fonctions
+- `test_dict*.lps` - dictionnaires et `valeur()`
+- Differential C/ASM : `cargo test` (`test_differentiel_c_asm_*`)
 
 ## Fonctions clés du générateur
 

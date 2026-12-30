@@ -1,0 +1,10 @@
+# Tableaux statiques : litteral, lecture et modification par index
+
+fonc principal():
+    var t: (tableau(entier)) = [1, 2, 3]
+    affiche(t[0])
+    affiche(t[1])
+    affiche(t[2])
+
+    t[1] = 25
+    affiche(t[1])

@@ -1,0 +1,6 @@
+# Chemin relatif avec ../ depuis un sous-dossier
+
+dans "../modules/math_utils" importer "addition"
+
+fonc principal():
+    affiche(addition(8, 9))

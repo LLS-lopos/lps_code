@@ -1,0 +1,25 @@
+# Boucles : tantque, pour dans range (1 a 3 arguments), quitter
+
+fonc principal():
+    var i = 0
+    tantque (i < 5):
+        affiche(i)
+        i += 1
+
+    affiche("range(3)")
+    pour i dans range(3):
+        affiche(i)
+
+    affiche("range(5, 8)")
+    pour i dans range(5, 8):
+        affiche(i)
+
+    affiche("range(0, 10, 3)")
+    pour i dans range(0, 10, 3):
+        affiche(i)
+
+    affiche("quitter")
+    pour i dans range(10):
+        si (i == 4):
+            quitter
+        affiche(i)

@@ -1,0 +1,11 @@
+# Fonctions sans parametre, avec et sans valeur de retour
+
+fonc dire_bonjour():
+    affiche("Bonjour depuis une fonction sans argument")
+
+fonc nombre_magique() -> (entier):
+    retour 42
+
+fonc principal():
+    dire_bonjour()
+    affiche(nombre_magique())

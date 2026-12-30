@@ -1,0 +1,8 @@
+# Import depuis un fichier dont le nom contient un espace
+
+dans "modules/mes outils" importer _all
+
+fonc principal():
+    affiche(multiplier(6, 7))
+    var b = Boite { valeur: 99 }
+    affiche(b.lire())

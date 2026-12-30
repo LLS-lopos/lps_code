@@ -3,6 +3,8 @@
 /.idea/workspace.xml
 
 *.c
+*.s
+*.o
 /demo
 /t1
 /test_rpg_classe

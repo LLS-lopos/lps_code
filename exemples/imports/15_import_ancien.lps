@@ -1,0 +1,10 @@
+# Syntaxe historique d'imports : import (module) et dans (module) import (symboles)
+
+import (modules/math_utils)
+dans (modules/math_utils) import (addition, carre)
+
+fonc principal():
+    affiche(addition(3, 4))
+    affiche(carre(5))
+    var c = Compteur { valeur: 2 }
+    affiche(c.incrementer())

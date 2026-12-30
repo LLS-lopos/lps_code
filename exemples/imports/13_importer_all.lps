@@ -1,0 +1,9 @@
+# Importer tous les symboles d'un module (classes et fonctions)
+
+dans "modules/math_utils" importer _all
+
+fonc principal():
+    affiche(addition(4, 6))
+    affiche(carre(7))
+    var c = Compteur { valeur: 10 }
+    affiche(c.incrementer())

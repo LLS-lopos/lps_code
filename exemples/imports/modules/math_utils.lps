@@ -1,0 +1,14 @@
+# Module reutilisable : fonctions et classe exportees
+
+fonc addition(a: (entier), b: (entier)) -> (entier):
+    retour a + b
+
+fonc carre(n: (entier)) -> (entier):
+    retour n * n
+
+classe Compteur:
+    valeur: (entier)
+
+    fonc incrementer() -> (entier):
+        soi.valeur += 1
+        retour soi.valeur

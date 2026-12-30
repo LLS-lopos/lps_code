@@ -1,0 +1,27 @@
+# Dictionnaires : litteral, creation vide, cle(), valeur()
+
+fonc principal():
+    # Litteral avec valeurs entieres
+    var d = {"un": 1, "deux": 2, "trois": 3}
+    affiche(d.cle("un"))
+    d.cle("un") = 42
+    affiche(d.cle("un"))
+
+    # Iteration sur les valeurs (retournees sous forme de liste typee)
+    pour v dans d.valeur():
+        affiche(v)
+
+    # Dictionnaire vide (type de valeur infere : entier par defaut)
+    var d_vide = dictionnaire()
+    d_vide.cle("a") = 10
+    affiche(d_vide.cle("a"))
+
+    # Valeurs textuelles
+    var noms = {"prenom": "Alice", "ville": "Paris"}
+    affiche(noms.cle("prenom"))
+    noms.cle("ville") = "Lyon"
+    affiche(noms.cle("ville"))
+
+    # Valeurs decimales
+    var prix = {"cafe": 2.5, "the": 1.8}
+    affiche(prix.cle("cafe"))

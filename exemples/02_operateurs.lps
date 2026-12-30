@@ -1,0 +1,43 @@
+# Operateurs arithmetiques, de comparaison, logiques et composes
+
+fonc principal():
+    var a = 17
+    var b = 5
+
+    affiche(a + b)
+    affiche(a - b)
+    affiche(a * b)
+    affiche(a / b)
+    affiche(a % b)
+    affiche(-a)
+
+    var x = 2.5
+    var y = 4.0
+    affiche(x + y)
+    var z: (decimal) = x * y
+    affiche(z)
+    affiche(x * y)
+    affiche(y / x)
+    affiche(x * 4)
+    # Note : le modulo sur decimal n'est pas supporte par le backend ASM
+
+    affiche(a == 17)
+    affiche(a != 17)
+    affiche(a > b)
+    affiche(a < b)
+    affiche(a >= 17)
+    affiche(b <= 5)
+    affiche(a est 17)
+    affiche(a nestpas b)
+
+    affiche(vrai et faux)
+    affiche(vrai ou faux)
+    affiche(!faux)
+    affiche(non faux)
+
+    a += 3
+    a -= 2
+    a *= 2
+    a /= 5
+    a %= 5
+    affiche(a)

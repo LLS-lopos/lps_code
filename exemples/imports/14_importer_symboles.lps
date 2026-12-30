@@ -1,0 +1,10 @@
+# Importer une liste de symboles nommes, y compris depuis un sous-dossier
+
+dans "modules/math_utils" importer "addition, Compteur"
+dans "modules/sous_dossier/textes" importer "entourer"
+
+fonc principal():
+    affiche(addition(1, 2))
+    var c = Compteur { valeur: 0 }
+    affiche(c.incrementer())
+    affiche(entourer(42))

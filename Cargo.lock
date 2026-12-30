@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "lopos"
-version = "0.1.10"
+version = "0.1.15"
