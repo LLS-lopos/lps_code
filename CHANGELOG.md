@@ -29,7 +29,7 @@ Toutes les modifications importantes de Lopos sont décrites dans ce fichier.
 ### Vérification
 
 - `cargo build --release` validé.
-- 64 tests Rust validés.
+- 71 tests Rust validés.
 - 17 exemples vérifiés en parité C/ASM sous Linux.
 - Génération d'objets Mach-O et COFF validée par compilation croisée.
 

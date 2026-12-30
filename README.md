@@ -88,6 +88,9 @@ lopos --version              # Affiche la version
 | `tableau(type)` | Tableau statique | `[1, 2, 3]` |
 | `liste(type)` | Liste dynamique | `liste()`, `ajoute(l, x)` |
 | `dictionnaire(cle, valeur)` | Dictionnaire clé-valeur | `{"un": 1, "deux": 2}` |
+| `option(type)` | Valeur présente ou absente | `option(entier)` |
+| `resultat(succès, erreur)` | Résultat ou erreur typée | `resultat(entier, texte)` |
+| `faible(type)` | Référence non propriétaire | `faible(Noeud)` |
 | `classe` | Type polymorphe | `cible: (classe)` |
 
 ### Variables
@@ -500,6 +503,29 @@ cargo test
 - **Dictionnaires** : pas de vérification statique des types de clés/valeurs ; le type de valeur est fixé par la première entrée et les clés doivent être des chaînes. `.valeur()` retourne une liste dynamique typée selon le type de valeur mémorisé.
 - **Erreurs** : les erreurs lexicales, syntaxiques et sémantiques indiquent la ligne et la colonne. Les erreurs du générateur C et de la résolution d'imports restent des messages textuels sans position source.
 - **Mémoire** : les chaînes, listes et dictionnaires générés ne sont pas libérés explicitement (pas de `free` sur les données allouées).
+- **Option/résultat** : les types `option(...)` et `resultat(...)` peuvent être déclarés. Les constructeurs `option_vide()`, `option_valeur(x)`, `succes(x)` et `echec(x)`, les tests `option_est_present(x)` et `resultat_est_succes(x)`, les lectures typées `option_lire_entier`, `option_lire_decimal` et `option_lire_texte`, ainsi que `propager(resultat)` sont disponibles. La propagation implicite des erreurs reste à ajouter.
+- **Références faibles** : `faible(Type)` est l'annotation prévue pour les champs qui ne doivent pas retenir leur objet cible, et `faible_ref(objet)` crée une référence non propriétaire. La vérification runtime complète sera activée avec la gestion mémoire des classes.
+- **ARC** : les handles `option/resultat` disposent maintenant d'un compteur de références dans les runtimes C et ASM, avec gestion automatique des affectations, des variables locales explicitement typées, des paramètres et des retours de fonctions. Le branchement aux classes, textes, listes et dictionnaires reste à finaliser.
+- **Typage** : les déclarations, affectations et littéraux de classes vérifient maintenant la compatibilité des types et rejettent les champs inconnus.
+- **Tableaux** : les indices non entiers et les indices constants hors limites sont rejetés par l'analyse sémantique lorsque la taille du tableau est connue.
+
+### Exemples de référence
+
+Les exemples minimaux et exécutables de la Phase 0 sont dans
+`exemples/phase0/`. Ils montrent la forme recommandée d'un programme Lopos :
+
+```lopos
+fonc principal():
+    var message: (texte) = "Bonjour Lopos"
+    affiche(message)
+```
+
+Un exemple peut être compilé avec les deux backends :
+
+```bash
+lopos --compile-c exemples/phase0/01_socle.lps
+lopos --compile-asm exemples/phase0/01_socle.lps
+```
 
 ### Diagnostics sémantiques
 

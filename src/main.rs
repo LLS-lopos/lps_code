@@ -676,6 +676,32 @@ mod tests {
     }
 
     #[test]
+    fn test_exemples_phase0_valides() {
+        let fichiers = [
+            "exemples/phase0/01_socle.lps",
+            "exemples/phase0/02_fonctions.lps",
+            "exemples/phase0/03_collections.lps",
+            "exemples/phase0/04_classes.lps",
+            "exemples/phase0/05_types_option_resultat.lps",
+            "exemples/phase0/06_propagation_resultat.lps",
+            "exemples/phase0/07_reference_faible.lps",
+            "exemples/phase0/08_arc_parametres.lps",
+        ];
+
+        for fichier in fichiers {
+            let source = fs::read_to_string(fichier).unwrap();
+            let mut lexer = AnalyseurLexical::nouveau(&source);
+            let jetons = lexer.analyser().unwrap();
+            let mut parser = AnalyseurSyntaxique::nouveau(jetons);
+            let programme = parser
+                .analyser()
+                .unwrap_or_else(|erreur| panic!("{}: {}", fichier, erreur));
+            let mut environnement = analyse_semantique::EnvironnementTypes::nouveau();
+            environnement.valider_programme(&programme).unwrap();
+        }
+    }
+
+    #[test]
     fn test_pipeline_complet() {
         let source = r#"
 classe Compteur:
@@ -1118,6 +1144,54 @@ fonc principal():
     affiche(somme(1, 2, 3, 4, 5, 6, 7))
 "#;
         verifier_parite(source, "plus_de_six_arguments", "", false);
+    }
+
+    #[test]
+    fn test_differentiel_c_asm_option_resultat() {
+        let source = r#"
+fonc principal():
+    var absent: (option(entier)) = nulle
+    var present = option_valeur(42)
+    var erreur = echec("probleme")
+    var reussi = succes(42)
+    affiche(option_est_present(absent))
+    affiche(option_est_present(present))
+    affiche(resultat_est_succes(erreur))
+    affiche(resultat_est_succes(reussi))
+    affiche(option_lire_entier(present))
+    affiche(resultat_lire_entier(reussi))
+"#;
+        verifier_parite(source, "option_resultat", "", false);
+    }
+
+    #[test]
+    fn test_differentiel_c_asm_propagation_resultat() {
+        verifier_parite(
+            include_str!("../exemples/phase0/06_propagation_resultat.lps"),
+            "propagation_resultat",
+            "",
+            false,
+        );
+    }
+
+    #[test]
+    fn test_differentiel_c_asm_reference_faible() {
+        verifier_parite(
+            include_str!("../exemples/phase0/07_reference_faible.lps"),
+            "reference_faible",
+            "",
+            false,
+        );
+    }
+
+    #[test]
+    fn test_differentiel_c_asm_arc_parametres() {
+        verifier_parite(
+            include_str!("../exemples/phase0/08_arc_parametres.lps"),
+            "arc_parametres",
+            "",
+            false,
+        );
     }
 
     #[test]

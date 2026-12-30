@@ -1,0 +1,9 @@
+# Passage d'un handle ARC en paramètre et retour d'un résultat.
+fonc convertir(valeur: (option(entier))) -> (resultat(entier, texte)):
+    propager(valeur)
+    retour succes(option_lire_entier(valeur))
+
+fonc principal():
+    var nombre: (option(entier)) = option_valeur(99)
+    var sortie = convertir(nombre)
+    affiche(resultat_lire_entier(sortie))

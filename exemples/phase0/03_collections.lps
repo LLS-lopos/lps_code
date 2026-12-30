@@ -1,0 +1,12 @@
+# Phase 0 : structures de données déjà supportées.
+fonc principal():
+    var valeurs = [10, 20, 30]
+    affiche(valeurs[1])
+
+    var liste = liste()
+    ajoute(liste, 7)
+    ajoute(liste, 8)
+    affiche(taille(liste))
+
+    var infos = {"nom": "Lopos"}
+    affiche(infos.cle("nom"))

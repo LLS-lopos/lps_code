@@ -1,0 +1,10 @@
+# Phase 0 : classe, champ et méthode.
+classe Compteur:
+    valeur: (entier)
+
+    fonc incrementer() -> (entier):
+        retour soi.valeur + 1
+
+fonc principal():
+    var compteur = Compteur { valeur: 41 }
+    affiche(compteur.incrementer())

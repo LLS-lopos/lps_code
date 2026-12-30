@@ -1,0 +1,14 @@
+# Propagation explicite d'une erreur.
+fonc verifier(ok: (booleen)) -> (resultat(entier, texte)):
+    si (ok):
+        retour succes(42)
+    retour echec("operation impossible")
+
+fonc consommer() -> (resultat(entier, texte)):
+    var resultat_local = verifier(faux)
+    propager(resultat_local)
+    retour succes(resultat_lire_entier(resultat_local))
+
+fonc principal():
+    var resultat_final = consommer()
+    affiche(resultat_est_succes(resultat_final))

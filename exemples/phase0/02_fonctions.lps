@@ -1,0 +1,10 @@
+# Phase 0 : fonction typée et contrôle de flux.
+fonc doubler(nombre: (entier)) -> (entier):
+    retour nombre * 2
+
+fonc principal():
+    var valeur = doubler(21)
+    si (valeur == 42):
+        affiche("fonction correcte")
+    sinon:
+        affiche("fonction incorrecte")

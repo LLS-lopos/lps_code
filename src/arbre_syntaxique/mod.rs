@@ -12,6 +12,9 @@ pub enum Type {
     Tableau(Box<Type>),
     Liste(Box<Type>),
     Dictionnaire(Box<Type>, Box<Type>),
+    Option(Box<Type>),
+    Resultat(Box<Type>, Box<Type>),
+    Faible(Box<Type>),
 }
 
 impl fmt::Display for Type {
@@ -27,6 +30,9 @@ impl fmt::Display for Type {
             Type::Tableau(interne) => write!(f, "{}[]", interne),
             Type::Liste(interne) => write!(f, "{}*", interne),
             Type::Dictionnaire(cle, valeur) => write!(f, "{}:{}*", cle, valeur),
+            Type::Option(interne) => write!(f, "option({})", interne),
+            Type::Resultat(succes, erreur) => write!(f, "resultat({}, {})", succes, erreur),
+            Type::Faible(interne) => write!(f, "faible({})", interne),
         }
     }
 }

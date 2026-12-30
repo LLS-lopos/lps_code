@@ -216,6 +216,32 @@ impl AnalyseurSyntaxique {
                 self.consommer(TypeJeton::ParentheseFermante)?;
                 Ok(Type::Dictionnaire(Box::new(type_cle), Box::new(type_valeur)))
             }
+            TypeJeton::Option => {
+                self.avancer();
+                self.consommer(TypeJeton::ParentheseOuvrante)?;
+                let type_interne = self.parser_type()?;
+                self.consommer(TypeJeton::ParentheseFermante)?;
+                Ok(Type::Option(Box::new(type_interne)))
+            }
+            TypeJeton::Resultat => {
+                self.avancer();
+                self.consommer(TypeJeton::ParentheseOuvrante)?;
+                let type_succes = self.parser_type()?;
+                self.consommer(TypeJeton::Virgule)?;
+                let type_erreur = self.parser_type()?;
+                self.consommer(TypeJeton::ParentheseFermante)?;
+                Ok(Type::Resultat(
+                    Box::new(type_succes),
+                    Box::new(type_erreur),
+                ))
+            }
+            TypeJeton::Faible => {
+                self.avancer();
+                self.consommer(TypeJeton::ParentheseOuvrante)?;
+                let type_interne = self.parser_type()?;
+                self.consommer(TypeJeton::ParentheseFermante)?;
+                Ok(Type::Faible(Box::new(type_interne)))
+            }
             _ => Err(self.erreur_attendu("type")),
         }
     }

@@ -30,6 +30,7 @@ pub struct GenerateurAsm {
     continue_labels: Vec<String>,
     compteur: usize,
     prochain_offset: usize,
+    managed_options: Vec<usize>,
     plateforme: Plateforme,
 }
 
@@ -55,6 +56,7 @@ impl GenerateurAsm {
             continue_labels: Vec::new(),
             compteur: 0,
             prochain_offset: 0,
+            managed_options: Vec::new(),
             plateforme,
         }
     }
@@ -62,6 +64,18 @@ impl GenerateurAsm {
     fn label(&mut self, prefixe: &str) -> String {
         self.compteur += 1;
         format!(".L_{}_{}", prefixe, self.compteur)
+    }
+
+    fn est_constructeur_option(expr: &Expression) -> bool {
+        matches!(
+            expr,
+            Expression::Appel { appele, .. }
+                if matches!(
+                    appele.as_ref(),
+                    Expression::Ident(nom)
+                        if matches!(nom.as_str(), "option_vide" | "option_valeur" | "succes" | "echec")
+                )
+        )
     }
 
     fn ligne(&mut self, texte: &str) {
@@ -216,6 +230,7 @@ impl GenerateurAsm {
         self.types_listes.clear();
         self.offsets.clear();
         self.prochain_offset = 0;
+        self.managed_options.clear();
         self.classe_courante = classe.map(|c| c.nom.clone());
         self.break_labels.clear();
         self.continue_labels.clear();
@@ -257,11 +272,30 @@ impl GenerateurAsm {
                 ));
             }
         }
+        let decalage_classe = usize::from(classe.is_some());
+        for (i, (_, type_)) in parametres.iter().enumerate() {
+            if matches!(type_, Type::Option(_) | Type::Resultat(_, _)) {
+                let nom = &params[i + decalage_classe].0;
+                let offset = self.offsets[nom];
+                self.managed_options.push(offset);
+                self.ligne(&format!(
+                    "    mov rdi, [rbp-{}]\n    call rt_option_retenir",
+                    offset
+                ));
+            }
+        }
         for inst in corps {
             self.generer_instruction(inst)?;
         }
         self.ligne("    xor eax, eax");
         self.ligne(&format!("{}:", self.return_label));
+        let managed_options = self.managed_options.clone();
+        for offset in managed_options {
+            self.ligne(&format!(
+                "    mov rdi, [rbp-{}]\n    call rt_option_liberer",
+                offset
+            ));
+        }
         self.ligne("    mov rsp, rbp");
         self.ligne("    pop rbp");
         self.ligne("    ret");
@@ -323,6 +357,44 @@ impl GenerateurAsm {
             };
 
         match (nom_fonction.as_str(), args.len()) {
+            ("option_vide", 0) => {
+                self.ligne("    call rt_option_vide");
+                return Ok(());
+            }
+            ("option_valeur", 1) | ("succes", 1) => {
+                self.evaluer(&args[0])?;
+                self.ligne("    mov rdi, rax\n    call rt_option_valeur");
+                return Ok(());
+            }
+            ("echec", 1) => {
+                self.evaluer(&args[0])?;
+                self.ligne("    mov rdi, rax\n    call rt_resultat_echec");
+                return Ok(());
+            }
+            ("option_est_present", 1) | ("resultat_est_succes", 1) => {
+                self.evaluer(&args[0])?;
+                self.ligne("    mov rdi, rax\n    call rt_option_est_present");
+                return Ok(());
+            }
+            ("faible_ref", 1) => {
+                self.evaluer(&args[0])?;
+                return Ok(());
+            }
+            ("option_lire_entier", 1) | ("resultat_lire_entier", 1) => {
+                self.evaluer(&args[0])?;
+                self.ligne("    mov rdi, rax\n    call rt_option_lire_entier");
+                return Ok(());
+            }
+            ("option_lire_decimal", 1) | ("resultat_lire_decimal", 1) => {
+                self.evaluer(&args[0])?;
+                self.ligne("    mov rdi, rax\n    call rt_option_lire_decimal");
+                return Ok(());
+            }
+            ("option_lire_texte", 1) | ("resultat_lire_texte", 1) => {
+                self.evaluer(&args[0])?;
+                self.ligne("    mov rdi, rax\n    call rt_option_lire_texte");
+                return Ok(());
+            }
             ("dictionnaire", 0) => {
                 self.ligne("    call rt_dict_creer");
                 return Ok(());
@@ -682,6 +754,7 @@ impl GenerateurAsm {
         match inst {
             Instruction::Var { nom, type_, valeur } => {
                 let offset = self.offset_de(nom)?;
+                let est_option = matches!(type_, Some(Type::Option(_) | Type::Resultat(_, _)));
                 if let Expression::Dictionnaire(paires) = valeur {
                     let type_val = paires
                         .first()
@@ -703,6 +776,15 @@ impl GenerateurAsm {
                 }
                 self.evaluer(valeur)?;
                 self.ligne(&format!("    mov [rbp-{}], rax", offset));
+                if est_option {
+                    self.managed_options.push(offset);
+                    if !Self::est_constructeur_option(valeur) {
+                        self.ligne(&format!(
+                            "    mov rdi, [rbp-{}]\n    call rt_option_retenir",
+                            offset
+                        ));
+                    }
+                }
                 let type_cible = match type_ {
                     Some(t) => analyse_semantique::type_vers_cible(t),
                     None => {
@@ -739,6 +821,21 @@ impl GenerateurAsm {
                     Expression::Ident(nom) => {
                         let offset = self.offset_de(nom)?;
                         self.evaluer(valeur)?;
+                        if self
+                            .managed_options
+                            .contains(&offset)
+                        {
+                            self.push_reg("rax");
+                            self.ligne(&format!("    mov rdi, [rbp-{}]", offset));
+                            self.ligne("    call rt_option_liberer");
+                            self.pop_reg("rax");
+                            if !Self::est_constructeur_option(valeur) {
+                                self.push_reg("rax");
+                                self.ligne("    mov rdi, rax");
+                                self.ligne("    call rt_option_retenir");
+                                self.pop_reg("rax");
+                            }
+                        }
                         self.ligne(&format!("    mov [rbp-{}], rax", offset));
                     }
                     Expression::Soi => {
@@ -774,9 +871,36 @@ impl GenerateurAsm {
             }
             Instruction::Retour(expr) => {
                 self.evaluer(expr)?;
+                if let Expression::Ident(nom) = expr {
+                    if self
+                        .managed_options
+                        .contains(self.offsets.get(nom).unwrap_or(&usize::MAX))
+                    {
+                        self.ligne("    mov rdi, rax\n    call rt_option_retenir");
+                    }
+                }
                 self.ligne(&format!("    jmp {}", self.return_label));
             }
             Instruction::Expression(expr) => {
+                if let Expression::Appel { appele, arguments } = expr {
+                    if matches!(appele.as_ref(), Expression::Ident(nom) if nom == "propager")
+                        && arguments.len() == 1
+                    {
+                        self.evaluer(&arguments[0])?;
+                        self.push_reg("rax");
+                        self.ligne("    mov rdi, rax");
+                        self.ligne("    call rt_option_est_present");
+                        self.pop_reg("rcx");
+                        self.ligne("    test eax, eax");
+                        let suite = self.label("propager_suite");
+                        self.ligne(&format!("    jnz {}", suite));
+                        self.ligne("    mov rdi, rcx\n    call rt_option_retenir");
+                        self.ligne("    mov rax, rcx");
+                        self.ligne(&format!("    jmp {}", self.return_label));
+                        self.ligne(&format!("{}:", suite));
+                        return Ok(());
+                    }
+                }
                 self.evaluer(expr)?;
             }
             Instruction::Affiche(expr) => {

@@ -9,6 +9,7 @@ pub struct GenerateurC {
     env: EnvironnementTypes,
     temp_count: usize,
     concat_instructions: Vec<String>,
+    managed_options: Vec<String>,
 }
 
 impl GenerateurC {
@@ -19,6 +20,26 @@ impl GenerateurC {
             env: EnvironnementTypes::nouveau(),
             temp_count: 0,
             concat_instructions: Vec::new(),
+            managed_options: Vec::new(),
+        }
+    }
+
+    fn est_constructeur_option(expr: &Expression) -> bool {
+        matches!(
+            expr,
+            Expression::Appel { appele, .. }
+                if matches!(
+                    appele.as_ref(),
+                    Expression::Ident(nom)
+                        if matches!(nom.as_str(), "option_vide" | "option_valeur" | "succes" | "echec")
+                )
+        )
+    }
+
+    fn liberer_options_locales(&mut self) {
+        let managed_options = self.managed_options.clone();
+        for nom in managed_options {
+            self.ligne(&format!("lps_option_liberer({});", nom));
         }
     }
 
@@ -34,6 +55,48 @@ impl GenerateurC {
         self.ligne("#include <stdio.h>");
         self.ligne("#include <stdlib.h>");
         self.ligne("#include <string.h>");
+        self.ligne("#include <stdint.h>");
+        self.ligne("");
+        self.ligne("typedef struct { size_t references; int present; intptr_t valeur; } LpsOption;");
+        self.ligne("static void* lps_option_vide(void) {");
+        self.ligne("    LpsOption* o = (LpsOption*)calloc(1, sizeof(LpsOption));");
+        self.ligne("    if (o) o->references = 1;");
+        self.ligne("    return o;");
+        self.ligne("}");
+        self.ligne("static void* lps_option_valeur(intptr_t valeur) {");
+        self.ligne("    LpsOption* o = (LpsOption*)malloc(sizeof(LpsOption));");
+        self.ligne("    if (!o) return NULL;");
+        self.ligne("    o->references = 1;");
+        self.ligne("    o->present = 1; o->valeur = valeur;");
+        self.ligne("    return o;");
+        self.ligne("}");
+        self.ligne("static void* lps_resultat_echec(intptr_t valeur) {");
+        self.ligne("    LpsOption* o = (LpsOption*)malloc(sizeof(LpsOption));");
+        self.ligne("    if (!o) return NULL;");
+        self.ligne("    o->references = 1; o->present = 0; o->valeur = valeur;");
+        self.ligne("    return o;");
+        self.ligne("}");
+        self.ligne("static void* lps_option_retenir(void* ptr) {");
+        self.ligne("    if (ptr) ((LpsOption*)ptr)->references += 1;");
+        self.ligne("    return ptr;");
+        self.ligne("}");
+        self.ligne("static void lps_option_liberer(void* ptr) {");
+        self.ligne("    if (ptr && --((LpsOption*)ptr)->references == 0) free(ptr);");
+        self.ligne("}");
+        self.ligne("static int lps_option_est_present(void* ptr) {");
+        self.ligne("    return ptr != NULL && ((LpsOption*)ptr)->present;");
+        self.ligne("}");
+        self.ligne("static int lps_option_lire_entier(void* ptr) {");
+        self.ligne("    return ptr ? (int)((LpsOption*)ptr)->valeur : 0;");
+        self.ligne("}");
+        self.ligne("static double lps_option_lire_decimal(void* ptr) {");
+        self.ligne("    union { intptr_t bits; double valeur; } u = {0};");
+        self.ligne("    if (ptr) u.bits = ((LpsOption*)ptr)->valeur;");
+        self.ligne("    return u.valeur;");
+        self.ligne("}");
+        self.ligne("static char* lps_option_lire_texte(void* ptr) {");
+        self.ligne("    return ptr ? (char*)((LpsOption*)ptr)->valeur : (char*)\"\";");
+        self.ligne("}");
         self.ligne("");
         self.ligne("static char* lps_concat3(const char* a, const char* sep, const char* b) {");
         self.ligne("    size_t la = a ? strlen(a) : 0;");
@@ -562,6 +625,10 @@ impl GenerateurC {
                 };
                 types_vars_methode.insert(nom.clone(), type_stocke);
                 types_params_methode.insert(nom.clone(), type_.clone());
+                if matches!(type_, Type::Option(_) | Type::Resultat(_, _)) {
+                    self.managed_options.push(nom.clone());
+                    self.ligne(&format!("lps_option_retenir({});", nom));
+                }
             }
 
             let old_types_vars = std::mem::replace(&mut self.env.types_vars, types_vars_methode);
@@ -570,6 +637,8 @@ impl GenerateurC {
             for instruction in &methode.corps {
                 self.generer_instruction(instruction, Some(classe))?;
             }
+            self.liberer_options_locales();
+            self.managed_options.clear();
 
             self.env.types_vars = old_types_vars;
             self.env.types_params = old_types_params;
@@ -630,11 +699,17 @@ impl GenerateurC {
             };
             self.env.types_vars.insert(nom.clone(), type_stocke);
             self.env.types_params.insert(nom.clone(), type_.clone());
+            if matches!(type_, Type::Option(_) | Type::Resultat(_, _)) {
+                self.managed_options.push(nom.clone());
+                self.ligne(&format!("lps_option_retenir({});", nom));
+            }
         }
 
         for instruction in &fonction.corps {
             self.generer_instruction(instruction, None)?;
         }
+        self.liberer_options_locales();
+        self.managed_options.clear();
 
         self.env.types_vars = old_types_vars;
         self.env.types_params = old_types_params;
@@ -678,6 +753,7 @@ impl GenerateurC {
                 self.env.types_dicts.insert(nom.clone(), val_type);
             }
             Instruction::Var { nom, type_, valeur } => {
+                let est_option = matches!(type_, Some(Type::Option(_) | Type::Resultat(_, _)));
                 let est_tableau = matches!(valeur, Expression::Tableau(_));
                 let type_c = match type_ {
                     Some(t) => analyse_semantique::type_vers_cible(t),
@@ -701,6 +777,12 @@ impl GenerateurC {
                     self.ligne(&format!("{} {}[] = {};", elt_type, nom, expr));
                 } else {
                     self.ligne(&format!("{} {} = {};", type_c, nom, expr));
+                }
+                if est_option {
+                    self.managed_options.push(nom.clone());
+                    if !Self::est_constructeur_option(valeur) {
+                        self.ligne(&format!("lps_option_retenir({});", nom));
+                    }
                 }
                 let is_dict = matches!(valeur, Expression::Dictionnaire(_))
                     || matches!(valeur, Expression::Appel { appele, .. } if matches!(appele.as_ref(), Expression::Ident(n) if n == "dictionnaire"));
@@ -737,14 +819,50 @@ impl GenerateurC {
                 } else {
                     let cible_str = self.generer_expression(cible, classe_courante)?;
                     let valeur_str = self.generer_expression(valeur, classe_courante)?;
-                    self.ligne(&format!("{} = {};", cible_str, valeur_str));
+                    if let Expression::Ident(nom) = cible {
+                        if self.managed_options.contains(nom) {
+                            let temporaire = format!("__lps_assign_{}", self.temp_count);
+                            self.temp_count += 1;
+                            self.ligne(&format!("void* {} = {};", temporaire, valeur_str));
+                            if !Self::est_constructeur_option(valeur) {
+                                self.ligne(&format!("lps_option_retenir({});", temporaire));
+                            }
+                            self.ligne(&format!("lps_option_liberer({});", nom));
+                            self.ligne(&format!("{} = {};", cible_str, temporaire));
+                        } else {
+                            self.ligne(&format!("{} = {};", cible_str, valeur_str));
+                        }
+                    } else {
+                        self.ligne(&format!("{} = {};", cible_str, valeur_str));
+                    }
                 }
             }
             Instruction::Retour(expr) => {
                 let expr_str = self.generer_expression(expr, classe_courante)?;
+                if let Expression::Ident(nom) = expr {
+                    if self.managed_options.contains(nom) {
+                        self.ligne(&format!("lps_option_retenir({});", expr_str));
+                    }
+                }
+                self.liberer_options_locales();
                 self.ligne(&format!("return {};", expr_str));
             }
             Instruction::Expression(expr) => {
+                if let Expression::Appel { appele, arguments } = expr {
+                    if matches!(appele.as_ref(), Expression::Ident(nom) if nom == "propager")
+                        && arguments.len() == 1
+                    {
+                        let valeur = self.generer_expression(&arguments[0], classe_courante)?;
+                        let temporaire = format!("__lps_propagation_{}", self.temp_count);
+                        self.temp_count += 1;
+                        self.ligne(&format!("void* {} = {};", temporaire, valeur));
+                        self.ligne(&format!(
+                            "if (!lps_option_est_present({0})) return {0};",
+                            temporaire
+                        ));
+                        return Ok(());
+                    }
+                }
                 let expr_str = self.generer_expression(expr, classe_courante)?;
                 self.ligne(&format!("{};", expr_str));
             }
@@ -974,6 +1092,52 @@ impl GenerateurC {
                     .map(|a| self.generer_expression(a, classe_courante))
                     .collect::<Result<Vec<_>, _>>()?;
 
+                if let Expression::Ident(nom) = appele.as_ref() {
+                    match (nom.as_str(), arguments.len()) {
+                        ("option_vide", 0) => return Ok("lps_option_vide()".to_string()),
+                        ("option_valeur" | "succes", 1) => {
+                            return Ok(format!(
+                                "lps_option_valeur((intptr_t)({}))",
+                                args_str[0]
+                            ));
+                        }
+                        ("echec", 1) => {
+                            return Ok(format!(
+                                "lps_resultat_echec((intptr_t)({}))",
+                                args_str[0]
+                            ));
+                        }
+                        ("option_est_present" | "resultat_est_succes", 1) => {
+                            return Ok(format!("lps_option_est_present({})", args_str[0]));
+                        }
+                        ("faible_ref", 1) => {
+                            if let Expression::Ident(nom) = &arguments[0] {
+                                return Ok(format!("((void*)&{})", nom));
+                            }
+                            return Ok(format!("((void*)({}))", args_str[0]));
+                        }
+                        (nom, 1)
+                            if nom == "option_lire_entier"
+                                || nom == "resultat_lire_entier" =>
+                        {
+                            return Ok(format!("lps_option_lire_entier({})", args_str[0]));
+                        }
+                        (nom, 1)
+                            if nom == "option_lire_decimal"
+                                || nom == "resultat_lire_decimal" =>
+                        {
+                            return Ok(format!("lps_option_lire_decimal({})", args_str[0]));
+                        }
+                        (nom, 1)
+                            if nom == "option_lire_texte"
+                                || nom == "resultat_lire_texte" =>
+                        {
+                            return Ok(format!("lps_option_lire_texte({})", args_str[0]));
+                        }
+                        _ => {}
+                    }
+                }
+
                 match appele.as_ref() {
                     Expression::AccesChamp { objet, champ } => {
                         if champ == "cle" {
@@ -1040,7 +1204,9 @@ impl GenerateurC {
                                         self.env.types_vars.get(a).cloned().unwrap_or_else(|| {
                                             analyse_semantique::inferer_type_cible(&Expression::Ident(a.clone()))
                                         });
-                                    if analyse_semantique::est_type_primitif(&type_arg) {
+                                    if analyse_semantique::est_type_primitif(&type_arg)
+                                        || type_arg == "void*"
+                                    {
                                         a.clone()
                                     } else {
                                         format!("&{}", a)
@@ -1062,7 +1228,9 @@ impl GenerateurC {
                                     self.env.types_vars.get(a).cloned().unwrap_or_else(|| {
                                         analyse_semantique::inferer_type_cible(&Expression::Ident(a.clone()))
                                     });
-                                if analyse_semantique::est_type_primitif(&type_arg) {
+                                if analyse_semantique::est_type_primitif(&type_arg)
+                                    || type_arg == "void*"
+                                {
                                     a.clone()
                                 } else {
                                     format!("&{}", a)

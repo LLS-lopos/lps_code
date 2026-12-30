@@ -1,0 +1,11 @@
+# Phase 0 : types et expressions de base.
+fonc principal():
+    var nombre = 6
+    var prix: (decimal) = 2.5
+    var message: (texte) = "Lopos"
+    var actif: (booleen) = vrai
+
+    affiche(nombre + 4)
+    affiche(prix * 2)
+    affiche(message)
+    affiche(actif)

@@ -1,0 +1,18 @@
+# Types de contrats de la Phase 1.
+# Les constructeurs et la propagation des erreurs seront ajoutés avec le
+# runtime ARC. Cette étape valide déjà leur déclaration et leur représentation
+# opaque dans les deux backends.
+fonc principal():
+    var absent: (option(entier)) = nulle
+    var present: (option(entier)) = option_valeur(42)
+    var copie: (option(entier)) = present
+    copie = option_valeur(7)
+    var erreur = echec("probleme")
+    var reussi = succes(42)
+    affiche(option_est_present(absent))
+    affiche(option_est_present(present))
+    affiche(resultat_est_succes(erreur))
+    affiche(resultat_est_succes(reussi))
+    affiche(option_lire_entier(present))
+    affiche(option_lire_entier(copie))
+    affiche(resultat_lire_entier(reussi))

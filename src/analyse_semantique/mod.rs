@@ -10,6 +10,7 @@ pub struct EnvironnementTypes {
     pub types_params: HashMap<String, Type>,
     pub types_listes: HashMap<String, String>,
     pub types_dicts: HashMap<String, String>,
+    pub tailles_tableaux: HashMap<String, usize>,
     pub classes: HashMap<String, Vec<Champ>>,
     pub signatures_fonctions: HashMap<String, Fonction>,
     pub signatures_methodes: HashMap<(String, String), Methode>,
@@ -25,6 +26,7 @@ impl EnvironnementTypes {
         self.types_params.clear();
         self.types_listes.clear();
         self.types_dicts.clear();
+        self.tailles_tableaux.clear();
         self.classes.clear();
         self.signatures_fonctions.clear();
         self.signatures_methodes.clear();
@@ -35,6 +37,7 @@ impl EnvironnementTypes {
         self.types_params.clear();
         self.types_listes.clear();
         self.types_dicts.clear();
+        self.tailles_tableaux.clear();
     }
 
     pub fn enregistrer_programme(&mut self, programme: &Programme) {
@@ -331,9 +334,33 @@ impl EnvironnementTypes {
                     if nom == "dictionnaire" {
                         return "void*".to_string();
                     }
-                    if let Some(fonction) = self.signatures_fonctions.get(nom) {
-                        return type_vers_cible(&fonction.type_retour);
-                    }
+                if let Some(fonction) = self.signatures_fonctions.get(nom) {
+                    return type_vers_cible(&fonction.type_retour);
+                }
+                if matches!(
+                    nom.as_str(),
+                    "option_vide" | "option_valeur" | "succes" | "echec"
+                ) {
+                    return "void*".to_string();
+                }
+                if matches!(nom.as_str(), "option_est_present" | "resultat_est_succes") {
+                    return "int".to_string();
+                }
+                if nom == "propager" {
+                    return "void*".to_string();
+                }
+                if nom == "faible_ref" {
+                    return "void*".to_string();
+                }
+                if nom.ends_with("_lire_entier") {
+                    return "int".to_string();
+                }
+                if nom.ends_with("_lire_decimal") {
+                    return "double".to_string();
+                }
+                if nom.ends_with("_lire_texte") {
+                    return "char*".to_string();
+                }
                 }
                 "int".to_string()
             }
@@ -455,6 +482,20 @@ impl EnvironnementTypes {
             match instruction {
                 Instruction::Var { nom, type_, valeur } => {
                     self.valider_expression(valeur, classe_courante)?;
+                    if let Expression::Tableau(elements) = valeur {
+                        self.tailles_tableaux.insert(nom.clone(), elements.len());
+                    }
+                    if let Some(type_attendu) = type_ {
+                        let type_actuel = self.inferer_type(valeur);
+                        if !type_compatible(&type_actuel, type_attendu) {
+                            return Err(format!(
+                                "Type incompatible pour '{}': '{}' attendu, '{}' trouve",
+                                nom,
+                                type_vers_cible(type_attendu),
+                                type_actuel
+                            ));
+                        }
+                    }
                     let type_reel = type_
                         .as_ref()
                         .map(type_vers_cible)
@@ -464,6 +505,16 @@ impl EnvironnementTypes {
                 Instruction::Affectation { cible, valeur } => {
                     self.valider_expression(cible, classe_courante)?;
                     self.valider_expression(valeur, classe_courante)?;
+                    if self.dict_cle_appel(cible).is_none() {
+                        let type_attendu = self.inferer_type(cible);
+                        let type_actuel = self.inferer_type(valeur);
+                        if !types_cibles_compatibles(&type_actuel, &type_attendu) {
+                            return Err(format!(
+                                "Affectation incompatible : '{}' attendu, '{}' trouve",
+                                type_attendu, type_actuel
+                            ));
+                        }
+                    }
                 }
                 Instruction::Retour(valeur) => {
                     self.valider_expression(valeur, classe_courante)?;
@@ -475,7 +526,22 @@ impl EnvironnementTypes {
                         ));
                     }
                 }
-                Instruction::Expression(expr) | Instruction::Affiche(expr) => {
+                Instruction::Expression(expr) => {
+                    if let Expression::Appel { appele, arguments } = expr {
+                        if matches!(appele.as_ref(), Expression::Ident(nom) if nom == "propager") {
+                            if !matches!(type_retour, Type::Resultat(_, _)) {
+                                return Err(
+                                    "propager() doit être utilisé dans une fonction retournant resultat"
+                                        .to_string(),
+                                );
+                            }
+                            self.valider_expression(&arguments[0], classe_courante)?;
+                            continue;
+                        }
+                    }
+                    self.valider_expression(expr, classe_courante)?;
+                }
+                Instruction::Affiche(expr) => {
                     self.valider_expression(expr, classe_courante)?;
                 }
                 Instruction::Saisie { type_, .. } => {
@@ -561,16 +627,54 @@ impl EnvironnementTypes {
                 self.valider_expression(objet, classe_courante)?;
             }
             Expression::Nouveau { classe, champs } => {
-                if !self.classes.contains_key(classe) {
-                    return Err(format!("Classe '{}' inconnue", classe));
-                }
-                for (_, valeur) in champs {
+                let definition = self
+                    .classes
+                    .get(classe)
+                    .ok_or_else(|| format!("Classe '{}' inconnue", classe))?
+                    .clone();
+                for (nom_champ, valeur) in champs {
                     self.valider_expression(valeur, classe_courante)?;
+                    let champ = definition
+                        .iter()
+                        .find(|champ| champ.nom == *nom_champ)
+                        .ok_or_else(|| {
+                            format!("Champ '{}' inconnu dans la classe '{}'", nom_champ, classe)
+                        })?;
+                    let type_actuel = self.inferer_type(valeur);
+                    if !type_compatible(&type_actuel, &champ.type_) {
+                        return Err(format!(
+                            "Type incompatible pour '{}.{}': '{}' attendu, '{}' trouve",
+                            classe,
+                            nom_champ,
+                            type_vers_cible(&champ.type_),
+                            type_actuel
+                        ));
+                    }
                 }
             }
             Expression::AccesTableau { tableau, index } => {
                 self.valider_expression(tableau, classe_courante)?;
                 self.valider_expression(index, classe_courante)?;
+                if !type_compatible(&self.inferer_type(index), &Type::Entier) {
+                    return Err(format!(
+                        "Indice de tableau invalide : entier attendu, '{}' trouve",
+                        self.inferer_type(index)
+                    ));
+                }
+                let taille = match tableau.as_ref() {
+                    Expression::Tableau(elements) => Some(elements.len()),
+                    Expression::Ident(nom) => self.tailles_tableaux.get(nom).copied(),
+                    _ => None,
+                };
+                if let (Some(taille), Expression::LitEntier(indice)) = (taille, index.as_ref()) {
+                    if *indice < 0 || (*indice as usize) >= taille {
+                        return Err(format!(
+                            "Indice de tableau hors limites : {} pour une taille de {}",
+                            indice,
+                            taille
+                        ));
+                    }
+                }
             }
             Expression::Liste(elements) => {
                 for element in elements {
@@ -608,6 +712,18 @@ impl EnvironnementTypes {
                 "liste" | "dictionnaire" if arguments.is_empty() => return Ok(()),
                 "taille" if arguments.len() == 1 => return Ok(()),
                 "ajoute" | "supprime" if arguments.len() == 2 => return Ok(()),
+                "option_vide" if arguments.is_empty() => return Ok(()),
+                "option_valeur" | "succes" | "echec" if arguments.len() == 1 => return Ok(()),
+                "option_est_present" | "resultat_est_succes" if arguments.len() == 1 => {
+                    return Ok(())
+                }
+                "propager" if arguments.len() == 1 => return Ok(()),
+                "faible_ref" if arguments.len() == 1 => return Ok(()),
+                nom if (nom.starts_with("option_lire_") || nom.starts_with("resultat_lire_"))
+                    && arguments.len() == 1 =>
+                {
+                    return Ok(())
+                }
                 "liste" | "dictionnaire" | "taille" | "ajoute" | "supprime" => {
                     return Err(format!(
                         "Appel '{}' avec {} arguments : arité invalide",
@@ -738,11 +854,18 @@ pub fn type_vers_cible(type_: &Type) -> String {
         Type::Tableau(type_elem) => format!("{}[]", type_vers_cible(type_elem)),
         Type::Liste(type_elem) => format!("{}*", type_vers_cible(type_elem)),
         Type::Dictionnaire(_, _) => "void*".to_string(),
+        // Les valeurs option/resultat utilisent pour l'instant le handle
+        // opaque du runtime. Leur représentation heap sera finalisée avec ARC.
+        Type::Option(_) | Type::Resultat(_, _) | Type::Faible(_) => "void*".to_string(),
     }
 }
 
 fn type_compatible(actuel: &str, attendu: &Type) -> bool {
     let attendu = type_vers_cible(attendu);
+    types_cibles_compatibles(actuel, &attendu)
+}
+
+fn types_cibles_compatibles(actuel: &str, attendu: &str) -> bool {
     actuel == attendu
         || (actuel == "int" && attendu == "double")
         || (attendu == "void*" && actuel != "void")
@@ -917,5 +1040,43 @@ fonc principal():
         let erreur = env.valider_programme(&programme).unwrap_err();
         assert!(erreur.starts_with("Erreur à la ligne 4, colonne 1 : "));
         assert!(erreur.contains("Argument incompatible"));
+    }
+
+    #[test]
+    fn test_validation_affectation_et_champs() {
+        let source = "classe Point:\n    x: (entier)\nfonc principal():\n    var p = Point { x: 1 }\n    p.x = \"mauvais\"\n";
+        let mut lexer = AnalyseurLexical::nouveau(source);
+        let mut parser = AnalyseurSyntaxique::nouveau(lexer.analyser().unwrap());
+        let programme = parser.analyser().unwrap();
+        let mut env = EnvironnementTypes::nouveau();
+        let erreur = env.valider_programme(&programme).unwrap_err();
+        assert!(erreur.contains("Affectation incompatible"));
+
+        let source_champ = "classe Point:\n    x: (entier)\nfonc principal():\n    var p = Point { y: 1 }\n";
+        let mut lexer = AnalyseurLexical::nouveau(source_champ);
+        let mut parser = AnalyseurSyntaxique::nouveau(lexer.analyser().unwrap());
+        let programme = parser.analyser().unwrap();
+        let mut env = EnvironnementTypes::nouveau();
+        let erreur = env.valider_programme(&programme).unwrap_err();
+        assert!(erreur.contains("Champ 'y' inconnu"));
+    }
+
+    #[test]
+    fn test_validation_indices_tableaux() {
+        let source = "fonc principal():\n    var valeurs = [1, 2]\n    affiche(valeurs[2])\n";
+        let mut lexer = AnalyseurLexical::nouveau(source);
+        let mut parser = AnalyseurSyntaxique::nouveau(lexer.analyser().unwrap());
+        let programme = parser.analyser().unwrap();
+        let mut env = EnvironnementTypes::nouveau();
+        let erreur = env.valider_programme(&programme).unwrap_err();
+        assert!(erreur.contains("hors limites"));
+
+        let source_type = "fonc principal():\n    var valeurs = [1, 2]\n    affiche(valeurs[\"x\"])\n";
+        let mut lexer = AnalyseurLexical::nouveau(source_type);
+        let mut parser = AnalyseurSyntaxique::nouveau(lexer.analyser().unwrap());
+        let programme = parser.analyser().unwrap();
+        let mut env = EnvironnementTypes::nouveau();
+        let erreur = env.valider_programme(&programme).unwrap_err();
+        assert!(erreur.contains("Indice de tableau invalide"));
     }
 }

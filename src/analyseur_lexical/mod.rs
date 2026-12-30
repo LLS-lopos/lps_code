@@ -205,19 +205,29 @@ impl AnalyseurLexical {
                     }
                 }
                 Some('&') => {
+                    let ligne = self.ligne;
+                    let colonne = self.colonne;
                     self.avancer();
                     if self.correspond_a('&') {
                         jetons.push(Jeton::nouveau(TypeJeton::Et, self.ligne, self.colonne));
                     } else {
-                        return Err(format!("Caractère inattendu : &"));
+                        return Err(format!(
+                            "Caractère inattendu '&' à la ligne {}, colonne {}",
+                            ligne, colonne
+                        ));
                     }
                 }
                 Some('|') => {
+                    let ligne = self.ligne;
+                    let colonne = self.colonne;
                     self.avancer();
                     if self.correspond_a('|') {
                         jetons.push(Jeton::nouveau(TypeJeton::Ou, self.ligne, self.colonne));
                     } else {
-                        return Err(format!("Caractère inattendu : |"));
+                        return Err(format!(
+                            "Caractère inattendu '|' à la ligne {}, colonne {}",
+                            ligne, colonne
+                        ));
                     }
                 }
                 Some('(') => {
@@ -476,6 +486,9 @@ impl AnalyseurLexical {
             "dictionnaire" => TypeJeton::Dictionnaire,
             "tableau" => TypeJeton::Tableau,
             "liste" => TypeJeton::Liste,
+            "option" => TypeJeton::Option,
+            "resultat" => TypeJeton::Resultat,
+            "faible" => TypeJeton::Faible,
             "tab" => TypeJeton::Tabulation,
             "ajoute" => TypeJeton::Ajoute,
             "taille" => TypeJeton::Taille,

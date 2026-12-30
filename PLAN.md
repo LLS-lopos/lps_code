@@ -3,11 +3,203 @@
 ## Constat (2026-12-29)
 - Pipeline fonctionnel : lexer, parseur, AST, analyse sémantique, imports, générateurs C et ASM.
 - Backend ASM x86-64 disponible pour Linux, macOS et Windows, avec cible explicite via `--cible`.
-- `cargo test` est vert avec 64 tests ; 17 exemples sont vérifiés en parité C/ASM.
+- `cargo test` est vert avec 71 tests ; 17 exemples sont vérifiés en parité C/ASM.
 - Le dépôt contient un commit de stabilisation : `e7ddd3c`.
 - Prochaine priorité : valider les exemples et le backend ASM sur de vraies machines macOS/Windows, puis sécuriser les contrôles sémantiques avant la version 0.2.0.
 
 ## Priorités
+
+## Roadmap complète — faire de Lopos un langage généraliste
+
+Cette roadmap vise à transformer Lopos, actuellement adapté aux algorithmes et
+aux programmes console, en langage utilisable pour des applications réelles.
+L'objectif est de couvrir les principaux domaines de programmation sans
+promettre que toutes les bibliothèques spécialisées seront réimplémentées dans
+le compilateur lui-même.
+
+### Phase 0 — Stabiliser le socle actuel
+
+- [x] Lexer, parseur, AST et analyse sémantique communs aux backends.
+- [x] Compilation C et ASM x86-64.
+- [x] Fonctions, récursivité, classes, méthodes et imports.
+- [x] Tableaux, listes, dictionnaires et entrées/sorties console.
+- [x] Diagnostics sémantiques avec ligne et colonne.
+- [ ] Définir une spécification formelle de la syntaxe et des types.
+- [x] Ajouter des tests de compatibilité pour les exemples de référence de la Phase 0.
+- [ ] Séparer clairement les erreurs lexicales, syntaxiques, sémantiques et
+      d'édition de liens.
+
+**Critère de sortie :** aucun changement de backend ne doit modifier le
+comportement défini par les tests différentiels C/ASM.
+
+### Phase 1 — Types et mémoire robustes
+
+- [x] Ajouter les types déclaratifs `option(type)` et
+      `resultat(type_succes, type_erreur)` dans l'AST et le parseur.
+- [x] Ajouter les constructeurs et les tests de présence des valeurs
+      `option`/`resultat`.
+- [x] Ajouter la lecture typée des entiers, décimaux et textes.
+- [x] Ajouter la propagation explicite avec `propager(resultat)`.
+- [ ] Ajouter une propagation automatique implicite des erreurs
+      `option`/`resultat`.
+- [ ] Compléter le système de types : types optionnels, unions ou variantes,
+      conversions explicites et vérification des retours de fonction.
+- [x] Vérifier les types des déclarations, affectations et champs de classes.
+- [ ] Remplacer les chaînes de types internes (`"int"`, `"char*"`, etc.) par
+      une représentation de types unique.
+- [ ] Ajouter des génériques pour les listes, dictionnaires et fonctions.
+- [ ] Définir la mutabilité et les règles de passage par valeur ou référence.
+- [ ] Choisir une stratégie mémoire documentée :
+      gestion automatique, comptage de références, ownership ou combinaison.
+- [ ] Implémenter l'ARC pour les classes, textes, listes et dictionnaires sur
+      les deux backends.
+- [x] Choisir les références faibles `faible(Type)` pour casser les cycles
+      d'objets.
+- [x] Ajouter un compteur de références aux handles `option/resultat` dans les
+      runtimes C et ASM.
+- [x] Gérer automatiquement `retain/release` pour les variables locales
+      explicitement typées `option`/`resultat`, y compris les affectations.
+- [ ] Gérer automatiquement `retain/release` pour les paramètres et les
+      retours de fonctions sur les deux backends.
+- [ ] Ajouter les destructeurs ou mécanismes de libération nécessaires.
+- [ ] Détecter les accès hors limites et les utilisations de valeurs invalides.
+
+**Critère de sortie :** les programmes courants ne provoquent pas de fuite ou
+de corruption mémoire silencieuse dans les bibliothèques standard.
+
+### Phase 2 — Bibliothèque standard de base
+
+- [ ] Module `texte` : recherche, découpage, remplacement, encodage UTF-8.
+- [ ] Module `math` : constantes, fonctions usuelles et nombres aléatoires.
+- [ ] Module `temps` : dates, durées, horodatage et temporisateurs.
+- [ ] Module `chemins` : manipulation portable des chemins de fichiers.
+- [ ] Module `collections` : pile, file, ensemble, map et itérateurs.
+- [ ] Module `resultat`/`option` pour gérer explicitement les erreurs et valeurs
+      absentes.
+- [ ] Formatage de chaînes avec interpolation sûre.
+- [ ] Documentation et tests de chaque module sur Linux, macOS et Windows.
+
+**Critère de sortie :** les petits outils console ne nécessitent plus de code
+C ou de fonctions runtime spécifiques.
+
+### Phase 3 — Fichiers, processus et système
+
+- [ ] Lire et écrire des fichiers texte et binaires.
+- [ ] Créer, supprimer, copier et parcourir des fichiers et répertoires.
+- [ ] Lire les variables d'environnement.
+- [ ] Obtenir les arguments et le répertoire courant.
+- [ ] Lancer des processus externes et récupérer leur sortie et leur code retour.
+- [ ] Gérer les flux standard, les pipes et la redirection.
+- [ ] Ajouter une API portable pour les permissions et métadonnées de fichiers.
+- [ ] Garantir la fermeture des ressources en cas d'erreur.
+
+**Critère de sortie :** Lopos peut produire des outils comme `grep`, un
+générateur de fichiers, un convertisseur de données ou un script d'automatisation
+portable.
+
+### Phase 4 — Erreurs, tests et débogage
+
+- [ ] Introduire une syntaxe standard pour retourner ou propager les erreurs.
+- [ ] Ajouter les traces d'appels et les messages d'erreur enrichis.
+- [ ] Ajouter un mode debug avec assertions et vérifications runtime.
+- [ ] Fournir un framework de tests Lopos (`test`, assertions, fixtures).
+- [ ] Fournir des outils de benchmark et de profilage simples.
+- [ ] Préserver les positions source jusqu'au code généré et aux traces runtime.
+- [ ] Ajouter des tests de non-régression pour chaque bug corrigé.
+
+**Critère de sortie :** un projet Lopos peut être testé et diagnostiqué sans
+écrire de code de test dans un autre langage.
+
+### Phase 5 — Interopérabilité et écosystème
+
+- [ ] Concevoir une FFI C stable et documentée.
+- [ ] Permettre l'utilisation de bibliothèques système et tierces.
+- [ ] Définir une ABI Lopos versionnée pour les modules compilés.
+- [ ] Créer un gestionnaire de paquets et un fichier de projet (`lopos.toml`).
+- [ ] Ajouter un registre ou une source de dépendances vérifiable.
+- [ ] Gérer les versions, les plateformes et les dépendances transitives.
+- [ ] Ajouter la génération de bibliothèques statiques et dynamiques.
+- [ ] Fournir un format de distribution reproductible.
+
+**Critère de sortie :** un projet Lopos peut utiliser une bibliothèque externe
+sans modifier le compilateur.
+
+### Phase 6 — Réseau et données
+
+- [ ] Ajouter TCP, UDP et résolution DNS.
+- [ ] Ajouter HTTP/HTTPS via une bibliothèque portable.
+- [ ] Ajouter JSON, CSV et formats binaires courants.
+- [ ] Ajouter TLS sans implémentation cryptographique maison.
+- [ ] Ajouter des timeouts, annulations et limites de taille.
+- [ ] Ajouter une API client et serveur minimale.
+- [ ] Documenter les modèles de sécurité et les erreurs réseau.
+
+**Critère de sortie :** Lopos peut créer des clients HTTP, des services réseau
+simples et des outils de traitement de données.
+
+### Phase 7 — Concurrence et asynchronisme
+
+- [ ] Définir les tâches, threads et primitives de synchronisation.
+- [ ] Ajouter canaux, verrous, événements et pools de tâches.
+- [ ] Ajouter une syntaxe `async`/`attendre` si elle est réellement nécessaire.
+- [ ] Définir les règles de partage mémoire et de sécurité entre threads.
+- [ ] Ajouter l'annulation et la propagation des erreurs asynchrones.
+- [ ] Tester les comportements déterministes et les courses de données.
+
+**Critère de sortie :** les programmes concurrents restent portables et
+diagnosticables sur les trois systèmes supportés.
+
+### Phase 8 — Interfaces graphiques et applications
+
+- [ ] Définir une couche d'abstraction pour fenêtres, événements et entrées.
+- [ ] Permettre l'intégration de bibliothèques GUI externes par FFI.
+- [ ] Ajouter éventuellement une bibliothèque GUI officielle minimale.
+- [ ] Ajouter le support audio, image et vidéo via bibliothèques externes.
+- [ ] Fournir des exemples d'application desktop.
+- [ ] Étudier séparément la compilation WebAssembly pour les applications web.
+
+**Critère de sortie :** une application Lopos peut disposer d'une interface
+graphique sans contourner le langage avec un programme principal externe.
+
+### Phase 9 — Outils de développement
+
+- [ ] Fournir un formatteur officiel.
+- [ ] Fournir un analyseur statique et un linter.
+- [ ] Fournir un serveur LSP pour les éditeurs.
+- [ ] Ajouter autocomplétion, navigation, renommage et diagnostics en direct.
+- [ ] Ajouter un débogueur ou une intégration avec `gdb`/`lldb`.
+- [ ] Documenter une convention de projet et une structure de modules.
+- [ ] Ajouter des modèles de projets (`console`, `bibliothèque`, `service`).
+
+**Critère de sortie :** un développeur peut créer, modifier, tester et
+distribuer un projet Lopos avec des outils officiels.
+
+### Phase 10 — Portabilité et publication
+
+- [ ] Maintenir Linux, macOS et Windows sur x86-64.
+- [ ] Évaluer ARM64 Linux/macOS/Windows après stabilisation de l'ABI.
+- [ ] Ajouter une CI complète pour les compilateurs, runtimes et bibliothèques.
+- [ ] Publier des binaires officiels et des sommes de contrôle.
+- [ ] Documenter les licences, la sécurité et la politique de compatibilité.
+- [ ] Versionner le langage, la bibliothèque standard et l'ABI séparément.
+- [ ] Publier une spécification de compatibilité pour chaque version majeure.
+
+**Critère de sortie :** un projet Lopos peut être compilé et distribué de façon
+reproductible sur les plateformes officiellement supportées.
+
+### Ordre de priorité recommandé
+
+1. Stabiliser le langage et le système de types.
+2. Finaliser la gestion mémoire et les erreurs.
+3. Construire la bibliothèque standard de base.
+4. Ajouter les fichiers, processus et tests.
+5. Ajouter la FFI et le gestionnaire de paquets.
+6. Ajouter réseau et concurrence.
+7. Ajouter GUI, WebAssembly et outils avancés.
+
+La FFI et la bibliothèque standard doivent être conçues avant le réseau, la
+GUI et les bases de données : ces fonctionnalités dépendent de bibliothèques
+externes et ne doivent pas être codées directement dans le cœur du compilateur.
 
 ### P1 — Stabiliser le WIP (fait en premier)
 - [x] Corriger `.gitignore` pour ignorer seulement les artefacts générés, pas les sources `.lps`.
@@ -127,7 +319,7 @@ Les deux items ASM sont clos via P5.
 - [x] Exposer `argc`/`argv` à `principal(argc, argv)`.
 
 **Vérification**
-- [x] `cargo build --release`, `cargo test` (64 tests), parité C/ASM sur tous les fichiers exécutables de `exemples/` (17 programmes) et sur les fichiers de test du dépôt.
+- [x] `cargo build --release`, `cargo test` (71 tests), parité C/ASM sur tous les fichiers exécutables de `exemples/` (17 programmes) et sur les fichiers de test du dépôt.
 - [x] Backend ASM x86-64 multi-plateforme : runtime Linux/macOS/Windows, option `--cible`, génération d'objets Mach-O/COFF en compilation croisée et Makefile `ASM_CIBLE`.
 
 ### P17 — Préparer la version 0.2.0
@@ -136,5 +328,5 @@ Les deux items ASM sont clos via P5.
 - [x] Mettre à jour la version dans `Cargo.toml` vers `0.2.0` et vérifier `lopos --version`.
 - [x] Ajouter `CHANGELOG.md` avec les changements depuis 0.1.x.
 - [x] Documenter l'installation Linux, macOS, Windows et Git Bash dans `README.md`.
-- [x] Vérifier la compilation release, les 64 tests et la création du paquet avec `cargo package --allow-dirty --no-verify`.
+- [x] Vérifier la compilation release, les 71 tests et la création du paquet avec `cargo package --allow-dirty --no-verify`.
 - [ ] Créer la release Git finale après validation P13/P14.

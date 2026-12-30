@@ -4,6 +4,42 @@ Ce document présente des exemples concrets couvrant toutes les fonctionnalités
 
 ---
 
+## Convention de code actuelle — Phase 0
+
+Les exemples de référence exécutables se trouvent dans
+`exemples/phase0/`. Un programme Lopos doit généralement fournir un point
+d'entrée `principal()` :
+
+```lopos
+fonc principal():
+    var nom: (texte) = "Lopos"
+    affiche("Bonjour " + nom)
+```
+
+Règles à respecter :
+
+- les blocs sont délimités par l'indentation ;
+- les commentaires commencent par `#` ;
+- les chaînes utilisent des guillemets doubles ;
+- un type explicite s'écrit entre parenthèses, par exemple `(entier)` ;
+- une fonction se déclare avec `fonc` et peut préciser son type de retour ;
+- les appels utilisent des parenthèses, par exemple `affiche(nom)` ;
+- le point d'entrée recommandé est `fonc principal():`.
+
+Compilation des exemples :
+
+```bash
+lopos --compile-c exemples/phase0/01_socle.lps
+lopos --compile-asm exemples/phase0/01_socle.lps
+```
+
+Les fichiers de `exemples/phase0/` constituent la référence minimale de la
+Phase 0. Les sections suivantes décrivent également des fonctionnalités
+existantes, mais certains extraits sont volontairement pédagogiques et doivent
+être vérifiés avec le compilateur avant d'être utilisés tels quels.
+
+---
+
 ## 1. Variables et types de base
 
 ```

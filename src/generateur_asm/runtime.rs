@@ -16,6 +16,97 @@ rt_alloc:
     mov rax, rcx
     ret
 
+rt_option_vide:
+    mov rdi, 24
+    call rt_alloc
+    mov qword ptr [rax], 1
+    mov qword ptr [rax+8], 0
+    mov qword ptr [rax+16], 0
+    ret
+
+rt_option_valeur:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 16
+    mov [rbp-8], rdi
+    mov rdi, 24
+    call rt_alloc
+    mov qword ptr [rax], 1
+    mov qword ptr [rax+8], 1
+    mov rdx, [rbp-8]
+    mov [rax+16], rdx
+    mov rsp, rbp
+    pop rbp
+    ret
+
+rt_resultat_echec:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 16
+    mov [rbp-8], rdi
+    mov rdi, 24
+    call rt_alloc
+    mov qword ptr [rax], 1
+    mov qword ptr [rax+8], 0
+    mov rdx, [rbp-8]
+    mov [rax+16], rdx
+    mov rsp, rbp
+    pop rbp
+    ret
+
+rt_option_retenir:
+    test rdi, rdi
+    jz .L_option_retenir_fin
+    inc qword ptr [rdi]
+.L_option_retenir_fin:
+    mov rax, rdi
+    ret
+
+rt_option_liberer:
+    test rdi, rdi
+    jz .L_option_liberer_fin
+    cmp qword ptr [rdi], 0
+    je .L_option_liberer_fin
+    dec qword ptr [rdi]
+.L_option_liberer_fin:
+    ret
+
+rt_option_est_present:
+    test rdi, rdi
+    jz .L_option_absent
+    mov eax, dword ptr [rdi+8]
+    ret
+.L_option_absent:
+    xor eax, eax
+    ret
+
+rt_option_lire_entier:
+    test rdi, rdi
+    jz .L_option_entier_absent
+    mov rax, [rdi+16]
+    ret
+.L_option_entier_absent:
+    xor eax, eax
+    ret
+
+rt_option_lire_decimal:
+    test rdi, rdi
+    jz .L_option_decimal_absent
+    mov rax, [rdi+16]
+    ret
+.L_option_decimal_absent:
+    xor eax, eax
+    ret
+
+rt_option_lire_texte:
+    test rdi, rdi
+    jz .L_option_texte_absent
+    mov rax, [rdi+16]
+    ret
+.L_option_texte_absent:
+    lea rax, [rip+rt_str_empty]
+    ret
+
 rt_strlen:
     xor eax, eax
 .L_strlen_loop:
@@ -887,6 +978,7 @@ pub fn emettre_donnees(sortie: &mut String, plateforme: Plateforme) {
     sortie.push_str(
         "\nrt_str_nl:\n    .asciz \"\\n\"\n\
          rt_str_null:\n    .asciz \"(null)\"\n\
+         rt_str_empty:\n   .asciz \"\"\n\
          rt_const_ten:\n    .long 0, 0x40240000\n\
          rt_const_tenth:\n    .long 0, 0x3fb99999\n\
          rt_pow10:\n    .double 1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15\n\n",

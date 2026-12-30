@@ -1,0 +1,14 @@
+# Une référence faible ne possède pas l'objet référencé.
+classe Epee:
+    degats: (entier)
+
+classe PNJ:
+    nom: (texte)
+    parent: (faible(PNJ))
+    arme: (Epee)
+
+fonc principal():
+    var chef = PNJ { nom: "Chef", parent: nulle, arme: Epee { degats: 20 } }
+    var garde = PNJ { nom: "Garde", parent: faible_ref(chef), arme: Epee { degats: 12 } }
+    affiche(garde.nom)
+    affiche(garde.arme.degats)
