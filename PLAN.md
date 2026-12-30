@@ -59,8 +59,8 @@ comportement défini par les tests différentiels C/ASM.
       runtimes C et ASM.
 - [x] Gérer automatiquement `retain/release` pour les variables locales
       explicitement typées `option`/`resultat`, y compris les affectations.
-- [ ] Gérer automatiquement `retain/release` pour les paramètres et les
-      retours de fonctions sur les deux backends.
+- [x] Gérer automatiquement `retain/release` pour les paramètres et les
+      retours de fonctions `option`/`resultat` sur les deux backends.
 - [ ] Ajouter les destructeurs ou mécanismes de libération nécessaires.
 - [ ] Détecter les accès hors limites et les utilisations de valeurs invalides.
 
