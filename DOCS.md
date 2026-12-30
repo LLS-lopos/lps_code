@@ -210,11 +210,11 @@ class CodeExample(models.Model):
 ### Comportements réels à documenter (limites actuelles)
 - **Imports** : `import (module)`, `dans (module) import (sym1, sym2)`, `dans "mon fichier" importer _all` et `dans "mon fichier" importer "sym1, sym2"` ; résolution relative au fichier source (`.lps` implicite, `../` et sous-dossiers), modules déjà vus ignorés (cycles tolérés), erreur si un symbole demandé est introuvable, fusion plate sans détection de collision, classes et fonctions uniquement.
 - **Dictionnaires** : clés textuelles ; type de valeur inféré de la première paire (`int` par défaut si vide) et suivi par variable ; `.cle("k")` lit/écrit, `.valeur()` retourne une liste typée.
-- **Erreurs** : ligne/colonne côté parseur, messages textuels côté générateur C et résolution d'imports.
+- **Erreurs** : les erreurs lexicales, syntaxiques et sémantiques utilisent le format `Erreur à la ligne X, colonne Y : message`. Les erreurs du générateur C et de la résolution d'imports restent des messages textuels sans position source.
 - **Syntaxe** : commentaires `#` UTF-8, opérateurs composés (`+=`, `-=`, `*=`, `/=`, `%=`), `non` / `!`, `retour()` et `tab()` ; les mots-clés (`tab`, `vide`, `non`, ...) ne peuvent pas être utilisés comme noms de variables.
 - **Makefile de `--init`** : `FICHIER` liste les points d'entrée (`principal()`), `MODULES` les fichiers `.lps` importés (dépendances) ; `build_c` / `build_asm` utilisent `&& rm -f` pour ne pas supprimer les fichiers générés en cas d'échec.
 - **ASM multiplateforme** : `--cible linux`, `--cible macos` ou `--cible windows` sélectionne le format et le runtime x86-64. Sans cible, l'OS hôte est utilisé ; en compilation croisée, un objet est produit et doit être lié sur l'OS cible. Sous Windows, les programmes ordinaires utilisent `lld-link` puis le fallback MinGW avec `gcc` et `libkernel32.a`; seul `principal(argc, argv)` utilise le CRT via Clang/GCC.
-- **Tests** : `cargo test` couvre le pipeline, imports, dictionnaires, listes, arguments de fonction et `--init` ; `exemples/` fournit 17 programmes vérifiés en parité C/ASM ; voir `PLAN.md` pour la roadmap.
+- **Tests** : `cargo test` couvre le pipeline, imports, dictionnaires, listes, arguments de fonction, diagnostics positionnés et `--init` ; `exemples/` fournit 17 programmes vérifiés en parité C/ASM ; voir `PLAN.md` pour la roadmap.
 
 ### Phase 2 : Documentation langage
 - [ ] Introduction

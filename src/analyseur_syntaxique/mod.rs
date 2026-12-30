@@ -70,6 +70,7 @@ impl AnalyseurSyntaxique {
     }
 
     fn parser_methode(&mut self) -> Result<Methode, String> {
+        let position_declaration = self.jeton_courant().clone();
         self.consommer(TypeJeton::Fonc)?;
         let nom = self.consommer_ident()?;
         self.consommer(TypeJeton::ParentheseOuvrante)?;
@@ -106,10 +107,13 @@ impl AnalyseurSyntaxique {
             parametres,
             type_retour,
             corps,
+            ligne_declaration: position_declaration.ligne,
+            colonne_declaration: position_declaration.colonne,
         })
     }
 
     fn parser_fonction(&mut self) -> Result<Fonction, String> {
+        let position_declaration = self.jeton_courant().clone();
         self.consommer(TypeJeton::Fonc)?;
         let nom = self.consommer_ident()?;
         self.consommer(TypeJeton::ParentheseOuvrante)?;
@@ -146,6 +150,8 @@ impl AnalyseurSyntaxique {
             parametres,
             type_retour,
             corps,
+            ligne_declaration: position_declaration.ligne,
+            colonne_declaration: position_declaration.colonne,
         })
     }
 

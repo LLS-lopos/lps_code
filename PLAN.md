@@ -3,7 +3,7 @@
 ## Constat (2026-12-29)
 - Pipeline fonctionnel : lexer, parseur, AST, analyse sémantique, imports, générateurs C et ASM.
 - Backend ASM x86-64 disponible pour Linux, macOS et Windows, avec cible explicite via `--cible`.
-- `cargo test` est vert avec 63 tests ; 17 exemples sont vérifiés en parité C/ASM.
+- `cargo test` est vert avec 64 tests ; 17 exemples sont vérifiés en parité C/ASM.
 - Le dépôt contient un commit de stabilisation : `e7ddd3c`.
 - Prochaine priorité : valider les exemples et le backend ASM sur de vraies machines macOS/Windows, puis sécuriser les contrôles sémantiques avant la version 0.2.0.
 
@@ -88,7 +88,7 @@ Les deux items ASM sont clos via P5.
 - [x] Vérifier l'arité des appels de fonctions et de méthodes dans l'analyse sémantique commune aux backends.
 - [x] Vérifier les types des arguments, y compris les paramètres de classes et les listes.
 - [x] Vérifier que le type déclaré d'une fonction correspond aux instructions `retour`.
-- [ ] Produire des erreurs avec ligne et colonne cohérentes pour les erreurs lexicales, syntaxiques et sémantiques.
+- [x] Produire des erreurs avec ligne et colonne cohérentes pour les erreurs lexicales, syntaxiques et sémantiques.
 - [x] Ajouter des tests de régression pour les appels invalides et les retours incompatibles.
 
 ### P15 — Compléter le backend ASM
@@ -127,14 +127,14 @@ Les deux items ASM sont clos via P5.
 - [x] Exposer `argc`/`argv` à `principal(argc, argv)`.
 
 **Vérification**
-- [x] `cargo build --release`, `cargo test` (63 tests), parité C/ASM sur tous les fichiers exécutables de `exemples/` (17 programmes) et sur les fichiers de test du dépôt.
+- [x] `cargo build --release`, `cargo test` (64 tests), parité C/ASM sur tous les fichiers exécutables de `exemples/` (17 programmes) et sur les fichiers de test du dépôt.
 - [x] Backend ASM x86-64 multi-plateforme : runtime Linux/macOS/Windows, option `--cible`, génération d'objets Mach-O/COFF en compilation croisée et Makefile `ASM_CIBLE`.
 
 ### P17 — Préparer la version 0.2.0
 
-- [ ] Valider complètement P13 et P14 (les exécutions réelles macOS/Windows et la cohérence ligne/colonne restent à faire).
+- [ ] Valider complètement P13 et P14 (les exécutions réelles macOS/Windows restent à faire).
 - [x] Mettre à jour la version dans `Cargo.toml` vers `0.2.0` et vérifier `lopos --version`.
 - [x] Ajouter `CHANGELOG.md` avec les changements depuis 0.1.x.
 - [x] Documenter l'installation Linux, macOS, Windows et Git Bash dans `README.md`.
-- [x] Vérifier la compilation release, les 63 tests et la création du paquet avec `cargo package --allow-dirty --no-verify`.
+- [x] Vérifier la compilation release, les 64 tests et la création du paquet avec `cargo package --allow-dirty --no-verify`.
 - [ ] Créer la release Git finale après validation P13/P14.

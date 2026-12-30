@@ -84,8 +84,8 @@ volontairement pour rester exécutables sur les deux backends :
 - **Noms réservés** : `tab`, `vide`, `taille`, `entier`, `non`, etc. sont des mots-clés
   et ne peuvent pas servir de noms de variables ; `retour` (valeur) et `tab()` (formatage)
   partagent un mot-clé avec des usages distincts.
-- **Backend ASM** : au plus 6 paramètres/arguments (y compris `soi` pour une
-  méthode) ; pas de `modulo` sur `decimal` ; `affiche()` d'une expression de
+- **Backend ASM** : les arguments supplémentaires sont transmis sur la pile
+  (y compris `soi` pour une méthode) ; pas de `modulo` sur `decimal` ; `affiche()` d'une expression de
   multiplication décimale correctement typée fonctionne, mais l'affichage direct
   d'un pointeur brut (liste/dictionnaire via `affiche(d.valeur())`) dépend de
   l'allocateur et n'est pas garanti identique entre backends.

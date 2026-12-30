@@ -322,6 +322,7 @@ impl AnalyseurLexical {
     fn lire_indentation(&mut self) -> usize {
         let mut count = 0;
         let mut pos_temp = self.position;
+        let mut lignes_sautees = 0;
 
         loop {
             if pos_temp >= self.source.len() {
@@ -342,6 +343,7 @@ impl AnalyseurLexical {
                 Some('\n') => {
                     pos_temp += 1;
                     count = 0;
+                    lignes_sautees += 1;
                 }
                 Some('#') => {
                     while pos_temp < self.source.len() {
@@ -355,6 +357,7 @@ impl AnalyseurLexical {
                     }
                     if pos_temp < self.source.len() {
                         pos_temp += 1;
+                        lignes_sautees += 1;
                     }
                     count = 0;
                 }
@@ -363,6 +366,8 @@ impl AnalyseurLexical {
         }
 
         self.position = pos_temp;
+        self.ligne += lignes_sautees;
+        self.colonne = count + 1;
         count
     }
 

@@ -163,6 +163,8 @@ pub struct Methode {
     pub parametres: Vec<(String, Type)>,
     pub type_retour: Type,
     pub corps: Vec<Instruction>,
+    pub ligne_declaration: usize,
+    pub colonne_declaration: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -178,6 +180,8 @@ pub struct Fonction {
     pub parametres: Vec<(String, Type)>,
     pub type_retour: Type,
     pub corps: Vec<Instruction>,
+    pub ligne_declaration: usize,
+    pub colonne_declaration: usize,
 }
 
 #[derive(Debug, Clone)]

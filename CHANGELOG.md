@@ -23,11 +23,13 @@ Toutes les modifications importantes de Lopos sont décrites dans ce fichier.
 - Commentaires UTF-8 pris en charge.
 - Mot-clé `non` reconnu.
 - Résolution des imports relatifs, des sous-dossiers et des noms contenant des espaces.
+- Diagnostics sémantiques avec positions ligne/colonne et suivi correct des lignes
+  vides et des commentaires dans l'analyseur lexical.
 
 ### Vérification
 
 - `cargo build --release` validé.
-- 59 tests Rust validés.
+- 64 tests Rust validés.
 - 17 exemples vérifiés en parité C/ASM sous Linux.
 - Génération d'objets Mach-O et COFF validée par compilation croisée.
 

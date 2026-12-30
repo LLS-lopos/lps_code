@@ -389,21 +389,29 @@ impl EnvironnementTypes {
                         .insert(nom.clone(), type_vers_cible(type_));
                     self.types_params.insert(nom.clone(), type_.clone());
                 }
-                self.valider_instructions(
+                let resultat = self.valider_instructions(
                     &methode.corps,
                     Some(&classe.nom),
                     &methode.type_retour,
-                )?;
+                );
+                if let Err(erreur) = resultat {
+                    return Err(erreur_positionnee(
+                        &erreur,
+                        methode.ligne_declaration,
+                        methode.colonne_declaration,
+                    ));
+                }
             }
         }
 
         for fonction in &programme.fonctions {
             if fonction.nom == "principal" {
                 if !fonction.parametres.is_empty() && fonction.parametres.len() != 2 {
-                    return Err(
-                        "principal accepte zero parametre, ou argc: (entier) et argv: (tableau(texte))"
-                            .to_string(),
-                    );
+                    return Err(erreur_positionnee(
+                        "principal accepte zero parametre, ou argc: (entier) et argv: (tableau(texte))",
+                        fonction.ligne_declaration,
+                        fonction.colonne_declaration,
+                    ));
                 }
                 if fonction.parametres.len() == 2
                     && (!matches!(&fonction.parametres[0].1, Type::Entier)
@@ -412,9 +420,11 @@ impl EnvironnementTypes {
                             Type::Tableau(element) if matches!(element.as_ref(), Type::Texte)
                         ))
                 {
-                    return Err(
-                        "principal attend argc: (entier) et argv: (tableau(texte))".to_string()
-                    );
+                    return Err(erreur_positionnee(
+                        "principal attend argc: (entier) et argv: (tableau(texte))",
+                        fonction.ligne_declaration,
+                        fonction.colonne_declaration,
+                    ));
                 }
             }
             self.effacer_locaux();
@@ -422,7 +432,15 @@ impl EnvironnementTypes {
                 self.types_vars.insert(nom.clone(), type_vers_cible(type_));
                 self.types_params.insert(nom.clone(), type_.clone());
             }
-            self.valider_instructions(&fonction.corps, None, &fonction.type_retour)?;
+            if let Err(erreur) =
+                self.valider_instructions(&fonction.corps, None, &fonction.type_retour)
+            {
+                return Err(erreur_positionnee(
+                    &erreur,
+                    fonction.ligne_declaration,
+                    fonction.colonne_declaration,
+                ));
+            }
         }
         Ok(())
     }
@@ -699,6 +717,14 @@ impl EnvironnementTypes {
     }
 }
 
+fn erreur_positionnee(message: &str, ligne: usize, colonne: usize) -> String {
+    if message.starts_with("Erreur à la ligne ") {
+        message.to_string()
+    } else {
+        format!("Erreur à la ligne {}, colonne {} : {}", ligne, colonne, message)
+    }
+}
+
 pub fn type_vers_cible(type_: &Type) -> String {
     match type_ {
         Type::Entier => "int".to_string(),
@@ -879,5 +905,17 @@ fonc principal():
         let mut env = EnvironnementTypes::nouveau();
         let erreur = env.valider_programme(&programme).unwrap_err();
         assert!(erreur.contains("Type de retour incompatible"));
+    }
+
+    #[test]
+    fn test_erreurs_semantiques_avec_position() {
+        let source = "fonc addition(a: (entier), b: (entier)) -> (entier):\n    retour a + b\n\nfonc principal():\n    affiche(addition(\"x\", 2))\n";
+        let mut lexer = AnalyseurLexical::nouveau(source);
+        let mut parser = AnalyseurSyntaxique::nouveau(lexer.analyser().unwrap());
+        let programme = parser.analyser().unwrap();
+        let mut env = EnvironnementTypes::nouveau();
+        let erreur = env.valider_programme(&programme).unwrap_err();
+        assert!(erreur.starts_with("Erreur à la ligne 4, colonne 1 : "));
+        assert!(erreur.contains("Argument incompatible"));
     }
 }

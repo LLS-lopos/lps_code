@@ -498,5 +498,17 @@ cargo test
 
 - **Imports** : les classes et fonctions importées sont fusionnées dans un espace de noms unique (les doublons de même nom sont ignorés, les collisions entre définitions distinctes ne sont pas détectées). Seules les classes et fonctions de premier niveau sont importables, pas les variables globales ni les alias.
 - **Dictionnaires** : pas de vérification statique des types de clés/valeurs ; le type de valeur est fixé par la première entrée et les clés doivent être des chaînes. `.valeur()` retourne une liste dynamique typée selon le type de valeur mémorisé.
-- **Erreurs** : le parseur indique ligne/colonne, mais plusieurs erreurs du générateur C et de la résolution d'imports sont des messages textuels sans position source.
+- **Erreurs** : les erreurs lexicales, syntaxiques et sémantiques indiquent la ligne et la colonne. Les erreurs du générateur C et de la résolution d'imports restent des messages textuels sans position source.
 - **Mémoire** : les chaînes, listes et dictionnaires générés ne sont pas libérés explicitement (pas de `free` sur les données allouées).
+
+### Diagnostics sémantiques
+
+Les contrôles communs aux backends C et ASM vérifient notamment l'arité des
+appels, le type des arguments et la compatibilité des valeurs retournées. Les
+erreurs sont présentées avec la position de déclaration de la fonction ou de la
+méthode analysée :
+
+```text
+Erreur à la ligne 4, colonne 1 : Argument incompatible dans 'addition' :
+'int' attendu, 'char*' trouve
+```
